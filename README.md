@@ -6,14 +6,14 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Rust-1.80%2B-orange" alt="Rust 1.80+">
+  <img src="https://img.shields.io/badge/Rust-1.88%2B-orange" alt="Rust 1.88+">
   <img src="https://img.shields.io/badge/DM%20app-Windows%20%7C%20Linux-blue" alt="DM app: Windows and Linux">
   <img src="https://img.shields.io/badge/player%20app-Android%20%7C%20desktop-brightgreen" alt="Player app: Android and desktop">
   <img src="https://img.shields.io/badge/license-MIT-lightgrey" alt="MIT license">
 </p>
 
 <p align="center">
-  <img src="docs/img/dm-map.png" alt="The DM app's Map tab: a generated dungeon, the party lit by torchlight in the first room and five goblins spread through the halls" width="900">
+  <img src="docs/img/dm-map.png" alt="The DM app's Map tab in round 2 of a fight: the party lit by torchlight in the first room, five goblins spread through the halls, one of them bloodied and prone" width="900">
 </p>
 
 <p align="center">
@@ -33,7 +33,10 @@ runs a small server on your Wi-Fi.
 
 **The player app** (Android, or a desktop window) finds the DM on the network
 and gives each player their live character sheet, dice, spells and their own
-view of the map. Every roll is made on the DM's PC, so nobody fudges.
+view of the map. At the table every roll is made on the DM's PC, so nobody
+fudges. Players
+can build a character before they ever reach a DM, keep several games on one
+phone, and still read their sheet when the DM's server is off.
 
 **Everything is plain text.** Species, classes, spells, creatures, characters
 and whole campaigns are readable TOML files you can edit, share and keep in
@@ -41,27 +44,32 @@ git. The complete SRD ships in the box.
 
 ## Screenshots
 
+All pictures are from the current build, taken with the apps' own
+screenshot switches (see [docs/DEVELOPING.md](docs/DEVELOPING.md)).
+
 ### The DM app
 
 <p align="center">
-  <img src="docs/img/dm-dashboard.png" alt="Dashboard: current campaign, encounter, server and player tiles, campaign list, content packs, players at the table and every character from every campaign" width="900"><br>
+  <img src="docs/img/dm-dashboard.png" alt="Dashboard: current campaign, encounter, server, players, campaigns on disk and log tiles; campaign list, join code, content packs, players at the table and every character from every campaign" width="900"><br>
   <sub><b>Dashboard</b>: campaigns, server, content packs, who's at the table and every character in one place.</sub>
 </p>
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/img/dm-sheet.png" alt="Character sheet: ability scores, armor class, initiative, speed, hit points, saving throws, skills, attacks and spellcasting, each with an (i) help icon"></td>
-    <td width="50%"><img src="docs/img/dm-build.png" alt="Character build tab: rules check, identity, species and background, class and subclass, ability scores, advancements, bonus feats and skill proficiencies"></td>
+    <td width="50%"><img src="docs/img/dm-sheet.png" alt="Character sheet: ability scores, armor class, initiative, speed, proficiency, passive perception, hit dice, hit points, death saves, saving throws, skills and attacks, each with an (i) help icon"></td>
+    <td width="50%"><img src="docs/img/dm-build.png" alt="Character build tab: rules check, identity, species and background, class and subclass, ability scores with the method, advancements and bonus feats"></td>
   </tr>
   <tr>
     <td><sub><b>Character sheet</b>: every number is worked out from the build, and every (i) explains a term in plain words.</sub></td>
     <td><sub><b>Build</b>: pick species, class, subclass and background from forms. The rules check flags anything the character doesn't qualify for.</sub></td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/img/dm-encounter.png" alt="Encounter tab: initiative order with hit points, armor class and positions for three heroes and five goblins, plus damage, healing, conditions and attacks for the selected goblin"></td>
+    <td><img src="docs/img/dm-encounter.png" alt="Encounter tab in round 2: initiative order for three heroes and five goblins with hit points, armor class and positions; Goblin 1 at 2 of 7 hit points and prone, with damage, healing and conditions for it on the right"></td>
+    <td><img src="docs/img/dm-campaign.png" alt="Campaign tab: name, description, DM notes, save and save copy, and the rules for players: pick own character, move own token, attacks change hit points, enforce reach range and movement, see monster HP, break the rules, and the starting level of player-made characters"></td>
   </tr>
   <tr>
-    <td colspan="2"><sub><b>Encounter</b>: initiative, hit points, conditions, attacks against a target and areas of effect, with turns announced to the whole table.</sub></td>
+    <td><sub><b>Encounter</b>: initiative, turns, hit points and conditions, with attacks and areas of effect against a target. Turns are announced to the whole table.</sub></td>
+    <td><sub><b>Campaign</b>: notes, saves and the rules for players, such as who moves tokens, whether reach and range are enforced and whether players see monster hit points.</sub></td>
   </tr>
 </table>
 
@@ -69,23 +77,30 @@ git. The complete SRD ships in the box.
 
 <table>
   <tr>
-    <td width="20%"><img src="docs/img/player-stats.png" alt="Player sheet: hit points and armor class in the header on every tab, ability scores, saves and skills that roll when tapped" width="170"></td>
-    <td width="20%"><img src="docs/img/player-combat.png" alt="Combat tab: your turn banner, advantage choice, targets with distances (foes first) and an attack button per weapon" width="170"></td>
-    <td width="20%"><img src="docs/img/player-spells.png" alt="Spells tab: spell attack and save DC in a line, spell slots as pips, targets and cantrips with Cast buttons" width="170"></td>
-    <td width="20%"><img src="docs/img/player-map.png" alt="Map tab: the player's own view of the dungeon, initiative strip across the top, a downed goblin and movement left this turn" width="170"></td>
-    <td width="20%"><img src="docs/img/player-builder.png" alt="Character builder: name, species choices and the chosen species' traits, each with an (i) help icon" width="170"></td>
+    <td width="25%"><img src="docs/img/player-stats.png" alt="Stats tab: name, hit points and armor class in the header, a Your turn banner with End turn, ability scores, armor, initiative, speed and proficiency, saving throws and skills that roll when tapped" width="200"></td>
+    <td width="25%"><img src="docs/img/player-combat.png" alt="Combat tab: advantage choice, targets with distances (foes first), and each weapon with its damage and a Hit button" width="200"></td>
+    <td width="25%"><img src="docs/img/player-spells.png" alt="Spells tab: spell attack, save DC and prepared count in one line, spell slots as pips, targets and cantrips with Cast buttons" width="200"></td>
+    <td width="25%"><img src="docs/img/player-map.png" alt="Map tab: the player's own view of the cellar, the initiative strip across the top, a downed goblin, and End turn, movement left and Dash along the bottom" width="200"></td>
   </tr>
   <tr>
-    <td><sub><b>Sheet</b></sub></td>
-    <td><sub><b>Combat</b></sub></td>
-    <td><sub><b>Spells</b></sub></td>
-    <td><sub><b>Map</b></sub></td>
-    <td><sub><b>Builder</b></sub></td>
+    <td><sub><b>Stats</b>: tap a score, save or skill to roll it.</sub></td>
+    <td><sub><b>Combat</b>: pick a target, then hit.</sub></td>
+    <td><sub><b>Spells</b>: slots spend themselves.</sub></td>
+    <td><sub><b>Map</b>: only what you can see.</sub></td>
+  </tr>
+  <tr>
+    <td><img src="docs/img/player-table.png" alt="More, Dice page: a dice formula box, quick dice buttons, advantage and disadvantage, and the table feed listing whose turn it is and the latest rolls" width="200"></td>
+    <td><img src="docs/img/player-builder.png" alt="Character builder: name, species choices with High Elf selected, and the chosen species' speed, size, darkvision and traits, each with an (i) help icon" width="200"></td>
+    <td><img src="docs/img/player-games.png" alt="Start screen: Your games, listing The Sunless Cellar (Thia, with Join, Open without the DM and Forget) and a second campaign with no character yet, then Join another game" width="200"></td>
+    <td><img src="docs/img/player-offline.png" alt="Offline sheet: a red Not connected to the DM strip explains this is the copy kept on the device, the stats are dimmed and nothing can be pressed" width="200"></td>
+  </tr>
+  <tr>
+    <td><sub><b>Dice</b>: and every roll at the table.</sub></td>
+    <td><sub><b>Builder</b>: works with no DM in reach.</sub></td>
+    <td><sub><b>Your games</b>: one per DM and campaign.</sub></td>
+    <td><sub><b>Offline</b>: read-only until the DM is back.</sub></td>
   </tr>
 </table>
-
-Each player's map shows only what their character can see, and players can
-build their own characters between sessions and send them to the DM.
 
 ## Features
 
@@ -119,18 +134,44 @@ build their own characters between sessions and send them to the DM.
 - Wi-Fi server with a JSON API and WebSocket push. Phones find the DM by
   scanning the network.
 - Players register by name and the DM hands out characters, or lets them pick.
+- The rules for players live on the Campaign tab: picking their own
+  character, moving their own token, applying their own damage, reach and
+  range checks, seeing monster hit points, breaking the rules, and the level
+  player-made characters start at.
 - Player-safe views: hidden loot and DM notes never leave the DM app.
-- Players build their own characters between sessions, with spells, class
-  choices and starting gear, and send them in.
 - Rolls from any phone show up for everyone in the table feed.
+
+**The player app, made for phones**
+- Hit points and armor class sit in the header on every page; tap them for
+  damage, healing, temporary hit points and inspiration. Death saves appear
+  only at 0 hit points.
+- One turn strip: "Your turn" with End turn, or whose turn it is. Roll
+  results (a big number, or HIT / MISS) float above the bottom bar, so the
+  page never moves under a finger.
+- Six places in the bottom bar: Stats, Combat, Spells (casters only), Items,
+  Map, and More (Dice, Features, Settings).
+- Targets are listed foes first and nearest first. Buttons and check boxes
+  are sized for fingers, and Settings has a text size and a switch to hide
+  the (i) icons once players know the rules.
+- **Several games**: one entry per DM and campaign, each with its own
+  character, name, join code and offline copy.
+- **Build before the game**: the standard content is packed into the app, so
+  the character builder works on first start, before any DM has been found.
+  The draft stays on the phone and can be sent to whichever game is joined
+  next. Species,
+  class, subclass, background, ability scores, skills, class choices, feats,
+  starting gear, spells and personality suggestions are all there.
+- **Offline is read-only**: with the DM's server out of reach the app shows
+  the copy of the sheet kept on the phone, to read but not to change. It
+  comes back to life by itself when the server answers.
 
 **Content you own**
 - `content/` ships the whole SRD: all 12 classes (levels 1 to 20) plus the
-  Artificer, each with its subclass and every class choice (fighting styles,
+  Artificer, with 16 subclasses and every class choice (fighting styles,
   invocations, metamagic, infusions and more), 17 races and subraces, 335
-  spells with class lists, the full weapon and armor tables, adventuring gear,
-  packs, poisons and 11 backgrounds with suggested personality traits,
-  ideals, bonds and flaws.
+  spells with class lists, 132 feats and class options, 25 creatures, the
+  full weapon and armor tables, adventuring gear, packs, poisons and 11
+  backgrounds with suggested personality traits, ideals, bonds and flaws.
 - Form-based editing on the Content tab: the app writes the TOML for you.
   Base content is never touched; edits become overrides in `homebrew/`.
 - Later packs override earlier ones by id, so homebrew can replace anything.
@@ -138,6 +179,13 @@ build their own characters between sessions and send them to the DM.
 **Friendly to new players**
 - A small (i) next to every game term, stat, skill, condition, class, spell
   and item explains it in plain language: hover on a PC, tap on a phone.
+- A practice table lets a player learn the app by fighting goblins that play
+  themselves, with no DM needed (see [Try it](#try-it)).
+
+**One look across both apps**
+- The same colours, building blocks and typeface (Adwaita Sans) on the PC
+  and the phone, with controls sized for a mouse on one and a finger on the
+  other. A button never sits on top of text.
 
 **Saving and printing**
 - The campaign (characters, encounter, maps, log) autosaves to
@@ -147,10 +195,20 @@ build their own characters between sessions and send them to the DM.
 
 ## Get started
 
+You need [Rust](https://rustup.rs) 1.88 or newer for both apps.
+
+### Linux
+
+`./build-linux.sh --deps --desktop --firewall` builds both apps on x86_64 or
+ARM64 and puts them in `dist/dnd-dm-linux-<arch>/`. `--deps` installs what
+the build needs, `--desktop` adds both apps to the application menu and
+`--firewall` opens port 8420 so phones can connect. See
+[docs/LINUX.md](docs/LINUX.md).
+
 ### Windows
 
-You need [Rust](https://rustup.rs) 1.80 or newer and the Microsoft C++ Build
-Tools ("Desktop development with C++"), which Rust uses to build on Windows.
+You also need the Microsoft C++ Build Tools ("Desktop development with
+C++"), which Rust uses to build on Windows.
 
 ```powershell
 git clone https://github.com/Openanonwriter/dnd-dm.git
@@ -165,36 +223,51 @@ On first start the app creates `homebrew/`, `saves/`, `exports/` and a
   Allow it on private networks so phones can connect.
 - **"Access is denied"** while building means the app is still open. Close it
   (it saves on exit) and build again.
-
-### Try the demo campaign
-
-Writes *Demo - The Sunless Cellar* (a party of three, five goblins, a dungeon
-in play and two more maps on the shelf) into `saves/`:
-
-```powershell
-cargo run --release -p dnd-core --example demo_campaign -- content saves
-```
-
-To try the player app on its own, `cargo run --release -p dnd-player --example demo`
-opens it against a little game running inside the same program.
+- The newest changes were made and tested on Linux and Android, and have
+  not been built on Windows yet. [docs/WINDOWS_CATCHUP.md](docs/WINDOWS_CATCHUP.md)
+  lists what to build and check there.
 
 ### Player app
 
-- **Desktop** (a phone-sized window, handy for testing): `cargo run --release -p dnd-player`
-- **Android**: `.\build-android.ps1` builds `dist\dnd-player.apk`. It needs
-  the Android SDK and NDK, JDK 17, Gradle 8 and `cargo-ndk`; see
-  [docs/PLAYER_APP.md](docs/PLAYER_APP.md). On Linux, `./build-android.sh`
-  builds the same APK without Gradle (same doc).
+- **Android, built on Linux**: `./build-android.sh --release` builds
+  `dist/dnd-player.apk` without Gradle (`--install` also installs it on the
+  attached phone with adb).
+- **Android, built on Windows**: `.\build-android.ps1 -Release` builds the
+  same APK with `cargo-ndk` and Gradle.
+- Both need the Android SDK and NDK; the setup for each is in
+  [docs/PLAYER_APP.md](docs/PLAYER_APP.md).
+- **Desktop** (a phone-sized window, handy for testing):
+  `cargo run --release -p dnd-player`
 
-### Linux
+### Try it
 
-`./build-linux.sh --deps --desktop --firewall` builds both apps on x86_64 or
-ARM64 and puts them in `dist/dnd-dm-linux-<arch>/`. See
-[docs/LINUX.md](docs/LINUX.md).
+Write *Demo - The Sunless Cellar* (a party of three, five goblins, a dungeon
+in play and two more maps on the shelf) into `saves/`, then open it with
+`cargo run --release -p dnd-dm` from the same folder:
+
+```bash
+cargo run --release -p dnd-core --example demo_campaign -- content saves
+```
+
+The player app on its own, against a little game running inside the same
+program:
+
+```bash
+cargo run --release -p dnd-player --example demo
+```
+
+A practice table: a real server with the cellar fight on it, where the
+goblins and the other hero take their own turns. The first device to
+connect plays Thia the wizard; add `-- --lan` to reach it from a phone on
+the Wi-Fi.
+
+```bash
+cargo run --release -p dnd-player --example table
+```
 
 ### Tests
 
-```powershell
+```bash
 cargo test --workspace
 ```
 
@@ -227,11 +300,12 @@ exports/            printable HTML sheets and TOML character exports
 crates/dnd-core     rules engine, data model, TOML loader, grid, export
 crates/dnd-server   axum HTTP + WebSocket LAN server
 crates/dnd-dm       egui desktop app (the DM)
-crates/dnd-mapview  map renderer and help icons shared by both apps
-crates/dnd-player   egui player app: Android (NativeActivity) + desktop
-build-android.ps1   cargo-ndk + Gradle -> dist/dnd-player.apk
-build-android.sh    the same APK on Linux, without Gradle
+crates/dnd-mapview  map renderer, help icons and the shared typeface
+crates/dnd-player   egui player app: Android (NativeActivity) + desktop;
+                    examples/demo.rs and examples/table.rs
 build-linux.sh      Linux build of both apps
+build-android.sh    the player APK on Linux, without Gradle
+build-android.ps1   the player APK on Windows: cargo-ndk + Gradle
 ```
 
 ## Docs
@@ -239,12 +313,13 @@ build-linux.sh      Linux build of both apps
 | Doc | What's in it |
 | --- | --- |
 | [PLAYING.md](docs/PLAYING.md) | Running a session: fights, spells, rests, death, levelling |
-| [PLAYER_APP.md](docs/PLAYER_APP.md) | The phone app: build, screens, how it is put together |
+| [PLAYER_APP.md](docs/PLAYER_APP.md) | The phone app: build, screens, layout rules, how it is put together |
 | [MAPS.md](docs/MAPS.md) | Maps, fog of war, lighting, walking and doors |
 | [CONTENT_FORMAT.md](docs/CONTENT_FORMAT.md) | How to write every kind of content file, all modifier targets |
 | [API.md](docs/API.md) | What player apps can call |
-| [DEVELOPING.md](docs/DEVELOPING.md) | Dev switches, screenshots, tests, where things live |
+| [DEVELOPING.md](docs/DEVELOPING.md) | Dev switches, screenshots, the practice table, the look, where things live |
 | [LINUX.md](docs/LINUX.md) | Building on Linux |
+| [WINDOWS_CATCHUP.md](docs/WINDOWS_CATCHUP.md) | What to build and check on Windows after the Linux work |
 | [MAP_RESEARCH.md](docs/MAP_RESEARCH.md) | The research the map design came from |
 
 ## Contributing

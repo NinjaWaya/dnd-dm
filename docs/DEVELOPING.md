@@ -56,6 +56,21 @@ Add-Type -AssemblyName System.Drawing
 $b = [System.Drawing.Bitmap]::FromFile("C:\path\shot.bmp"); $b.Save("C:\path\shot.png", [System.Drawing.Imaging.ImageFormat]::Png); $b.Dispose()
 ```
 
+On Linux, with ImageMagick:
+
+```sh
+magick shot.bmp -filter Lanczos -resize 1440x900 -strip shot.png   # DM app
+magick shot.bmp -filter Lanczos -resize 430x880 -strip shot.png    # player app
+```
+
+On a display scaled to 200 % the BMP comes out at twice the window size,
+hence the resize; the README pictures are 1440x900 (DM) and 430x880
+(player). For README pictures, point `DND_DM_HOME` at a short relative
+folder (run from its parent, `DND_DM_HOME=dnd-dm-demo`) so the Dashboard
+doesn't show a home path, and take the player's start screen under
+`unshare -rn` (no network) so its "you are <address>" line doesn't show the
+machine's own LAN address.
+
 ## A practice table (playing a fight without a DM)
 
 ```text
