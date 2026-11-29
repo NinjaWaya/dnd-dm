@@ -33,6 +33,13 @@ pub struct Config {
     /// Every game this device has joined: one per server and campaign.
     #[serde(default)]
     pub games: Vec<Game>,
+    /// The character being built that was worked on last (see `Store::load_drafts`).
+    #[serde(default)]
+    pub draft_key: String,
+    /// The character built on this device whose sheet was open last, if that
+    /// was the last sheet looked at ("Previous character").
+    #[serde(default)]
+    pub last_local: String,
 }
 
 /// One game the player has joined: a campaign on a DM's server. The same
@@ -111,6 +118,8 @@ impl Default for Config {
             show_help: true,
             campaign: String::new(),
             games: Vec::new(),
+            draft_key: String::new(),
+            last_local: String::new(),
         }
     }
 }
@@ -202,19 +211,61 @@ impl Store {
         read(self.game_dir(&self.scope)).or_else(|| read(self.dir.clone()))
     }
 
-    /// The character the player is still building.
-    pub fn save_draft(&self, ch: &Character) {
+    fn drafts_dir(&self) -> PathBuf {
+        self.dir.join("drafts")
+    }
+
+    /// A name for a new draft's file: later drafts sort after earlier ones.
+    pub fn new_draft_key(&self) -> String {
+        let mut n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+        while self.drafts_dir().join(format!("{n:014x}.toml")).exists() {
+            n += 1;
+        }
+        format!("{n:014x}")
+    }
+
+    /// One of the characters the player is building; each has its own file.
+    pub fn save_draft(&self, key: &str, ch: &Character) {
+        if key.is_empty() {
+            return;
+        }
+        let _ = std::fs::create_dir_all(self.drafts_dir());
         if let Ok(t) = toml::to_string_pretty(ch) {
-            let _ = std::fs::write(self.dir.join("draft.toml"), t);
+            let _ = std::fs::write(self.drafts_dir().join(format!("{key}.toml")), t);
         }
     }
 
-    pub fn load_draft(&self) -> Option<Character> {
-        toml::from_str(&std::fs::read_to_string(self.dir.join("draft.toml")).ok()?).ok()
+    /// Every character being built on this device, oldest first, each with
+    /// its key. The single draft of versions that kept only one is moved in.
+    pub fn load_drafts(&self) -> Vec<(String, Character)> {
+        let old = self.dir.join("draft.toml");
+        if let Some(ch) = std::fs::read_to_string(&old).ok().and_then(|t| toml::from_str::<Character>(&t).ok()) {
+            self.save_draft(&self.new_draft_key(), &ch);
+            let _ = std::fs::remove_file(&old);
+        }
+        let mut out: Vec<(String, Character)> = Vec::new();
+        for e in std::fs::read_dir(self.drafts_dir()).into_iter().flatten().flatten() {
+            let path = e.path();
+            if path.extension().map(|x| x == "toml").unwrap_or(false) {
+                let key = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+                if let Some(ch) = std::fs::read_to_string(&path).ok().and_then(|t| toml::from_str::<Character>(&t).ok()) {
+                    out.push((key, ch));
+                }
+            }
+        }
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
     }
 
-    pub fn clear_draft(&self) {
-        let _ = std::fs::remove_file(self.dir.join("draft.toml"));
+    pub fn clear_draft(&self, key: &str) {
+        if !key.is_empty() {
+            let _ = std::fs::remove_file(self.drafts_dir().join(format!("{key}.toml")));
+        }
+    }
+
+    /// Where homebrew content files are kept on this device.
+    pub fn homebrew_dir(&self) -> PathBuf {
+        self.dir.join("homebrew")
     }
 
     pub fn export_path(&self, id: &str) -> PathBuf {

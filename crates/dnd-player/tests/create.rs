@@ -23,7 +23,7 @@ fn draft(name: &str) -> Character {
     let mut c = Character::new("", name);
     c.species = "dwarf".into();
     c.background = "acolyte".into();
-    c.classes = vec![ClassLevel { class: "fighter".into(), level: 7, ..Default::default() }];
+    c.classes = vec![ClassLevel { class: "fighter".into(), level: 0, ..Default::default() }];
     c.base_abilities = Abilities { str: 15, dex: 12, con: 14, int: 8, wis: 13, cha: 10 };
     c.ability_method = "standard_array".into();
     c.skill_proficiencies = vec!["perception".into(), "survival".into()];
@@ -90,7 +90,7 @@ fn player_builds_uploads_and_owns_a_character() {
         let w = world.read().unwrap();
         let ch = w.campaign.character("borin_stonefist").unwrap();
         assert_eq!(ch.player, "Sam");
-        assert_eq!(ch.total_level(), 1, "uploads start at the campaign's level whatever was sent");
+        assert_eq!(ch.total_level(), 1, "no level picked: the campaign default");
         assert!(ch.dm_notes.is_empty());
         assert_eq!(w.campaign.device_character("device-sam-0001").unwrap().id, "borin_stonefist");
         let sheet = w.sheet("borin_stonefist").unwrap();

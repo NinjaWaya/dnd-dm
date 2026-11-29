@@ -4,6 +4,7 @@
 
 pub mod app;
 pub mod client;
+pub mod homebrew;
 pub mod shot;
 pub mod store;
 pub mod theme;

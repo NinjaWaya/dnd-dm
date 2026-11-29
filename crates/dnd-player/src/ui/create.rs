@@ -113,9 +113,14 @@ fn set_gear_choices(draft: &mut Character, v: &[usize]) {
     }
 }
 
+/// The level the player picked for the draft, or the campaign's default.
+pub fn draft_level(app: &PlayerApp) -> u32 {
+    app.draft.classes.first().map(|c| c.level).filter(|l| *l > 0).unwrap_or_else(|| app.start_level()).clamp(1, 20)
+}
+
 pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
     let (inset_top, inset_bottom) = crate::system_insets(ctx);
-    let level = app.start_level();
+    let level = draft_level(app);
     egui::TopBottomPanel::top("create_top").frame(egui::Frame::new().fill(theme::BG).inner_margin(egui::Margin { left: 12, right: 12, top: 12 + inset_top as i8, bottom: 12 })).show(ctx, |ui| {
         ui.horizontal(|ui| {
             if ui.button("‹").clicked() {
@@ -198,8 +203,22 @@ fn form(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, lib: &Lib
     if !app.status.is_empty() && app.status_at.elapsed().as_secs() < 12 {
         ui.colored_label(if app.status_error { theme::BAD } else { theme::GOOD }, &app.status);
     }
-    if let Some(c) = app.draft.classes.first_mut() {
-        c.level = level;
+    // ------------------------------------------------------------ name
+    theme::section(ui, "Name");
+    ui.add(crate::theme::line_edit(&mut app.draft.name).hint_text("Your character's name").char_limit(60).desired_width(f32::INFINITY).font(egui::TextStyle::Heading));
+
+    // ------------------------------------------------------------ level
+    theme::section(ui, "Level");
+    let mut level = level;
+    egui::ComboBox::from_id_salt("draft_level").selected_text(format!("Level {level}")).width(120.0).height(400.0).show_ui(ui, |ui| {
+        for l in 1..=20u32 {
+            ui.selectable_value(&mut level, l, format!("Level {l}"));
+        }
+    });
+    match app.draft.classes.first_mut() {
+        Some(c) => c.level = level,
+        // no class yet: keep the pick until one is chosen
+        None => app.draft.classes = vec![ClassLevel { level, ..Default::default() }],
     }
     let sheet: Sheet = dnd_core::derive(&app.draft, lib);
     // what this character qualifies for; the DM may allow more
@@ -207,10 +226,6 @@ fn form(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, lib: &Lib
     let free = app.seat.as_ref().map(|s| s.allow_rule_breaks).unwrap_or(false);
     let rolled: Vec<i32> = app.seat.as_ref().map(|s| s.rolled.clone()).unwrap_or_default();
     let replacing = app.seat.as_ref().filter(|s| s.made_character).map(|s| s.character_name.clone());
-
-    // ------------------------------------------------------------ name
-    theme::section(ui, "Name");
-    ui.add(crate::theme::line_edit(&mut app.draft.name).hint_text("Your character's name").char_limit(60).desired_width(f32::INFINITY).font(egui::TextStyle::Heading));
 
     // ------------------------------------------------------------ species
     theme::section(ui, "Species");
@@ -869,6 +884,15 @@ fn form(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, lib: &Lib
         ui.label(theme::muted(format!("This replaces {old}, the character you made before: it starts fresh with its starting gear and full health.")));
     }
     ui.add_space(4.0);
+    // Save: keeps the character on this device with its sheet (main page > Previous character)
+    if ui.add_enabled(app.draft_sending.is_none(), theme::primary("Save").min_size(egui::vec2(ui.available_width(), 52.0))).clicked() {
+        app.save_character();
+    }
+    if !app.status.is_empty() && app.status_at.elapsed().as_secs() < 12 {
+        ui.colored_label(if app.status_error { theme::BAD } else { theme::GOOD }, &app.status);
+    } else if !app.online {
+        ui.label(theme::muted("Saves the character on this device. Once it is finished you can open its sheet from Previous character on the main page.").small());
+    }
     let mut start_over = false;
     ui.horizontal(|ui| {
         if replacing.is_some() && ui.add_enabled(!app.busy && app.draft_sending.is_none(), theme::primary("⬆  Replace my character")).clicked() {

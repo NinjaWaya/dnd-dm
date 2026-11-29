@@ -1,4 +1,5 @@
-// Thin Android shell around the Rust library. There is no Java/Kotlin code:
+// Thin Android shell around the Rust library. The only Java is MainActivity
+// (a NativeActivity that also opens the file picker for homebrew imports):
 // Android's NativeActivity loads libdnd_player.so (built by cargo-ndk into
 // src/main/jniLibs) and the whole UI is egui.
 plugins {

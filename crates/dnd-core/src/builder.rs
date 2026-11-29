@@ -324,7 +324,7 @@ pub fn starting_gear(lines: &[String], choices: &[usize], items: &BTreeMap<Strin
 /// What the server knows about an upload besides the character itself.
 #[derive(Debug, Clone, Default)]
 pub struct UploadContext<'a> {
-    /// Level new characters start at in this campaign.
+    /// The campaign's default level, used when the upload names none.
     pub start_level: u32,
     /// Ability scores the server rolled for this device (empty = none).
     pub rolled: &'a [i32],
@@ -335,18 +335,18 @@ pub struct UploadContext<'a> {
 }
 
 /// Turn a player's upload into a character the campaign can accept: the
-/// campaign's starting level, known species / class / subclass / background,
+/// level the player picked (1 to 20, or the campaign's default), known species / class / subclass / background,
 /// legal ability scores, skills and improvements, gear from the class's own
 /// starting equipment, and nothing a player may not grant themselves
 /// (modifiers, extra items, XP, DM notes). The id is unique in `campaign`.
 pub fn prepare_player_character(lib: &Library, campaign: &Campaign, player: &str, up: &Character, cx: &UploadContext) -> Result<Character, String> {
-    let level = cx.start_level.clamp(1, 20);
+    let up_class = up.classes.first();
+    let level = up_class.map(|c| c.level).filter(|l| *l > 0).unwrap_or(cx.start_level).clamp(1, 20);
     let name = clean_text(&up.name, 60).replace('\n', " ");
     if name.is_empty() {
         return Err("give your character a name".into());
     }
     let species = lib.species.get(&up.species).filter(|s| !s.hidden).ok_or("pick a species")?;
-    let up_class = up.classes.first();
     let class = lib.classes.get(up_class.map(|c| c.class.as_str()).unwrap_or("")).filter(|c| !c.hidden).ok_or("pick a class")?;
     let background = if up.background.is_empty() { None } else { Some(lib.backgrounds.get(&up.background).filter(|b| !b.hidden).ok_or("that background is not available")?) };
     check_abilities(&up.base_abilities, &up.ability_method, &lib.rules, cx.rolled)?;
@@ -514,7 +514,7 @@ mod tests {
     fn upload() -> Character {
         let mut c = Character::new("", "  Thia Moonwhisper ");
         c.species = "elf".into();
-        c.classes = vec![ClassLevel { class: "rogue".into(), level: 20, ..Default::default() }];
+        c.classes = vec![ClassLevel { class: "rogue".into(), level: 0, ..Default::default() }];
         c.base_abilities = Abilities { str: 8, dex: 15, con: 13, int: 12, wis: 10, cha: 14 };
         c.ability_method = "standard_array".into();
         c.skill_proficiencies = vec!["stealth".into(), "deception".into()];
@@ -643,6 +643,21 @@ mod tests {
         assert!(prepare_player_character(&lib, &camp, "Sam", &up, &cx(5)).is_err());
         up.advancements = vec![Advancement { level: 8, feat: Some("lucky".into()), ..Default::default() }];
         assert!(prepare_player_character(&lib, &camp, "Sam", &up, &cx(5)).is_err(), "level 8 is not reached");
+    }
+
+    #[test]
+    fn the_players_level_pick_beats_the_campaign_default() {
+        let lib = lib();
+        let camp = Campaign::new("T");
+        let mut up = upload();
+        up.classes[0].level = 3;
+        up.classes[0].subclass = Some("thief".into());
+        assert_eq!(prepare_player_character(&lib, &camp, "Sam", &up, &cx(1)).unwrap().total_level(), 3);
+        up.classes[0].level = 99;
+        assert_eq!(prepare_player_character(&lib, &camp, "Sam", &up, &cx(1)).unwrap().total_level(), 20, "at most 20");
+        up.classes[0].level = 0;
+        up.classes[0].subclass = None;
+        assert_eq!(prepare_player_character(&lib, &camp, "Sam", &up, &cx(1)).unwrap().total_level(), 1, "no pick: the default");
     }
 
     #[test]

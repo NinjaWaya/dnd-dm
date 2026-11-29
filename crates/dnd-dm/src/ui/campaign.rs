@@ -186,7 +186,7 @@ fn player_rules(app: &mut DmApp, ui: &mut egui::Ui) {
             st.player_start_level = lvl;
             changed = true;
         }
-        ui.label("Level that player-made characters start at");
+        ui.label("Default level for player-made characters (players can pick 1 to 20)");
     });
     if changed {
         w.touch();

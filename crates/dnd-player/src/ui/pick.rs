@@ -68,39 +68,12 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
                     }
                 }
             }
-            let has_draft = !app.draft.ability_method.is_empty();
-            if has_draft {
-                let lib = app.builder_lib.take();
-                let (state, colour) = crate::ui::create::draft_state(app, lib.as_ref());
-                app.builder_lib = lib;
-                let name = if app.draft.name.trim().is_empty() { "No name yet".to_string() } else { app.draft.name.trim().to_string() };
-                let r = theme::card()
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            let room = theme::Room::new(ui, "pick_draft");
-                            ui.vertical(|ui| {
-                                room.limit(ui);
-                                ui.label(theme::muted("Draft").small());
-                                ui.label(egui::RichText::new(name).strong().size(20.0));
-                                ui.label(egui::RichText::new(state).color(colour));
-                            });
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                ui.label(theme::accent("✏").size(22.0));
-                                room.note(ui);
-                            });
-                        });
-                    })
-                    .response
-                    .interact(egui::Sense::click());
-                if r.clicked() {
-                    app.open_builder();
-                }
-            }
+            // the ones still being built on this device (any number)
+            let has_draft = crate::ui::shelf::show(app, ui, "Still on this device");
             if can_create || (!app.online && has_draft) {
                 ui.add_space(6.0);
-                if !has_draft && ui.add(theme::primary("✏  Create a new character")).clicked() {
-                    app.open_builder();
+                if ui.add(theme::primary("✏  Create a new character")).clicked() {
+                    app.new_character();
                 }
                 if !mine.is_empty() || has_draft {
                     ui.label(theme::muted("A new character is added to your list; the ones you have stay. When it is finished it goes to the DM by itself."));
