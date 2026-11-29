@@ -82,7 +82,7 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
     // never more than 45% of the space, so the tracker keeps its columns in a narrow window
     let cap = (ui.available_width() * 0.45).max(220.0);
     egui::SidePanel::right("enc_tools").resizable(true).default_width(330.0_f32.min(cap)).max_width(cap).show_inside(ui, |ui| {
-        egui::ScrollArea::vertical().show(ui, |ui| {
+        crate::ui::theme::edge_scroll(ui, egui::ScrollArea::vertical(), |ui| {
             heading(ui, "Add combatants");
             let pcs: Vec<(String, String)> = w.campaign.characters.iter().map(|c| (c.id.clone(), c.name.clone())).collect();
             ui.horizontal_wrapped(|ui| {

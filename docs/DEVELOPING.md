@@ -38,6 +38,7 @@ DM app (`target/release/dnd-dm.exe`):
 | `DND_DM_CHAR_TAB=build\|sheet\|inventory\|spells\|modifiers\|notes` | which character sub-tab |
 | `DND_DM_SHOT_SIZE=1366x768` | window size in points |
 | `DND_DM_SHOT_ZOOM=1.5` | mimic Windows display scaling (125 % = 1.25, 150 % = 1.5) |
+| `DND_DM_SHOT_POINTER=900,500` | keep the mouse pointer there (points), so hover-only things such as the scroll bars are in the picture |
 
 Player demo (`target/release/examples/demo.exe`, a wizard and a fighter in a
 cellar with two goblins, server on 127.0.0.1 only):
@@ -133,3 +134,12 @@ Windows display scaling shrinks the space the app has. Rows of widgets use
 `crates/dnd-dm/src/ui/mod.rs` starts a new row when the remaining width is
 under 200 points (`available_size_before_wrap`, not `available_width`).
 Framed tiles don't wrap either: lay them out in rows sized to the panel.
+
+Vertical scroll areas that fill a page or a side panel go through
+`theme::edge_scroll` (`crates/dnd-dm/src/ui/theme.rs`): the bar sits on the
+window's right edge (a page near it, as in the player app) or on the panel's
+separator line (the lists on the left), however narrow the rows, and the
+content keeps its margin. A side panel with a list and something under it
+(the Content tab's "New race" box) puts that part in a bottom
+`TopBottomPanel` first, so the list scrolls instead of pushing it out of a
+short window.

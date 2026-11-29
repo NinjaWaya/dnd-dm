@@ -41,7 +41,7 @@ pub fn save_current(app: &mut DmApp) {
 }
 
 pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
-    egui::ScrollArea::vertical().show(ui, |ui| {
+    crate::ui::theme::edge_scroll(ui, egui::ScrollArea::vertical(), |ui| {
         heading(ui, "Current campaign");
         {
             let mut w = app.world.write().unwrap();

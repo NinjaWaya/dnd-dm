@@ -182,6 +182,35 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
             ui.label(theme::accent("🔍"));
             ui.add(crate::ui::theme::line_edit(&mut app.content.filter).desired_width(f32::INFINITY).hint_text("filter by name or id"));
         });
+        // the new-entry box first, at the bottom, so the list above scrolls instead of
+        // pushing it out of a short window
+        egui::TopBottomPanel::bottom("content_new").frame(egui::Frame::new().fill(theme::BG)).show_separator_line(false).show_inside(ui, |ui| {
+            ui.separator();
+            let one = match kind { Kind::Species => "race", Kind::Class => "class", Kind::Subclass => "subclass", Kind::Background => "background", Kind::Item => "item", Kind::Feat => "feat", Kind::Spell => "spell", Kind::Creature => "creature" };
+            section(ui, &format!("New {one}"));
+            ui.add(crate::ui::theme::line_edit(&mut app.content.new_name).hint_text("Name").desired_width(f32::INFINITY));
+            ui.add(crate::ui::theme::line_edit(&mut app.content.new_id).hint_text("id (auto from name)").desired_width(f32::INFINITY));
+            if ui.add(theme::primary("➕ Create")).clicked() && !app.content.new_name.trim().is_empty() {
+                let name = app.content.new_name.trim().to_string();
+                let id = if app.content.new_id.trim().is_empty() { dnd_core::Character::slug(&name) } else { dnd_core::Character::slug(app.content.new_id.trim()) };
+                if app.world.read().unwrap().library.get(kind, &id).is_some() {
+                    app.content.error = format!("id '{id}' already exists — pick another id");
+                } else {
+                    let entry = editors::blank(kind, &id, &name);
+                    let path = homebrew_dir(app).join(kind.folder()).join(format!("{id}.toml"));
+                    match write_entry(&path, &entry) {
+                        Ok(()) => {
+                            app.world.write().unwrap().reload_content();
+                            select(app, kind, &id);
+                            app.content.new_name.clear();
+                            app.content.new_id.clear();
+                            app.content.info = format!("Created {}", path.display());
+                        }
+                        Err(e) => app.content.error = e.to_string(),
+                    }
+                }
+            }
+        });
         let (list, hb): (Vec<(String, String)>, Vec<bool>) = {
             let w = app.world.read().unwrap();
             let list = w.library.list(kind);
@@ -190,7 +219,7 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
         };
         let filter = app.content.filter.to_lowercase();
         let mut to_select: Option<String> = None;
-        egui::ScrollArea::vertical().max_height(ui.available_height() - 150.0).show(ui, |ui| {
+        theme::edge_scroll(ui, egui::ScrollArea::vertical(), |ui| {
             for ((id, name), is_hb) in list.iter().zip(hb) {
                 if !(filter.is_empty() || name.to_lowercase().contains(&filter) || id.contains(&filter)) {
                     continue;
@@ -208,31 +237,6 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
         });
         if let Some(id) = to_select {
             select(app, kind, &id);
-        }
-        ui.separator();
-        let one = match kind { Kind::Species => "race", Kind::Class => "class", Kind::Subclass => "subclass", Kind::Background => "background", Kind::Item => "item", Kind::Feat => "feat", Kind::Spell => "spell", Kind::Creature => "creature" };
-        section(ui, &format!("New {one}"));
-        ui.add(crate::ui::theme::line_edit(&mut app.content.new_name).hint_text("Name").desired_width(f32::INFINITY));
-        ui.add(crate::ui::theme::line_edit(&mut app.content.new_id).hint_text("id (auto from name)").desired_width(f32::INFINITY));
-        if ui.add(theme::primary("➕ Create")).clicked() && !app.content.new_name.trim().is_empty() {
-            let name = app.content.new_name.trim().to_string();
-            let id = if app.content.new_id.trim().is_empty() { dnd_core::Character::slug(&name) } else { dnd_core::Character::slug(app.content.new_id.trim()) };
-            if app.world.read().unwrap().library.get(kind, &id).is_some() {
-                app.content.error = format!("id '{id}' already exists — pick another id");
-            } else {
-                let entry = editors::blank(kind, &id, &name);
-                let path = homebrew_dir(app).join(kind.folder()).join(format!("{id}.toml"));
-                match write_entry(&path, &entry) {
-                    Ok(()) => {
-                        app.world.write().unwrap().reload_content();
-                        select(app, kind, &id);
-                        app.content.new_name.clear();
-                        app.content.new_id.clear();
-                        app.content.info = format!("Created {}", path.display());
-                    }
-                    Err(e) => app.content.error = e.to_string(),
-                }
-            }
         }
     });
 
@@ -334,7 +338,7 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
         ui.separator();
 
         let lib_snapshot = app.world.read().unwrap().library.clone();
-        egui::ScrollArea::vertical().show(ui, |ui| {
+        crate::ui::theme::edge_scroll(ui, egui::ScrollArea::vertical(), |ui| {
             if let Some(draft) = app.content.draft.as_mut() {
                 if app.content.show_toml {
                     let text = entry_to_toml(draft).unwrap_or_default();

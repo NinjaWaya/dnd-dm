@@ -47,7 +47,7 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                 })
                 .collect()
         };
-        egui::ScrollArea::vertical().max_height(ui.available_height() - 120.0).show(ui, |ui| {
+        crate::ui::theme::edge_scroll(ui, egui::ScrollArea::vertical().max_height(ui.available_height() - 120.0), |ui| {
             for (id, name, sub) in &list {
                 let sel = app.characters.selected.as_deref() == Some(id.as_str());
                 let r = crate::ui::theme::chip(ui, sel, format!("{name}\n{sub}"));
@@ -170,7 +170,7 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
             return;
         };
         let before = ch.clone();
-        egui::ScrollArea::vertical().show(ui, |ui| match app.characters.tab {
+        crate::ui::theme::edge_scroll(ui, egui::ScrollArea::vertical(), |ui| match app.characters.tab {
             Tab::Build => build_tab(ui, ch, lib, &mut app.characters),
             Tab::Sheet => sheet_tab(ui, ch, lib, &mut app.characters),
             Tab::Inventory => inventory_tab(ui, ch, lib, &mut app.characters),

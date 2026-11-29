@@ -2,7 +2,9 @@
 //! picture of its own window a moment after starting and then closes. Used
 //! to check the interface where the screen cannot be captured.
 //! `DND_DM_SHOT_SIZE`, `DND_DM_VIEW`, `DND_DM_SELECT` and `DND_DM_CAMPAIGN`
-//! choose the window size, tab, selected combatant and campaign folder.
+//! choose the window size, tab, selected combatant and campaign folder;
+//! `DND_DM_SHOT_POINTER=x,y` puts the mouse pointer there (in points), so
+//! what only shows on hover, like the floating scroll bars, is in the picture.
 
 use eframe::egui;
 
@@ -18,11 +20,27 @@ pub fn size_from_env() -> Option<[f32; 2]> {
 pub struct Shot {
     path: Option<String>,
     frames: u32,
+    pointer: Option<egui::Pos2>,
 }
 
 impl Shot {
     pub fn from_env() -> Self {
-        Self { path: std::env::var("DND_DM_SHOT").ok().filter(|p| !p.is_empty()), frames: 0 }
+        let path = std::env::var("DND_DM_SHOT").ok().filter(|p| !p.is_empty());
+        let pointer = path.as_ref().and_then(|_| {
+            let v = std::env::var("DND_DM_SHOT_POINTER").ok()?;
+            let (x, y) = v.split_once(',')?;
+            Some(egui::pos2(x.trim().parse().ok()?, y.trim().parse().ok()?))
+        });
+        Self { path, frames: 0, pointer }
+    }
+
+    /// During a picture-taking run, the pointer stays where `DND_DM_SHOT_POINTER`
+    /// says, whatever the real mouse does.
+    pub fn pointer(&self, raw_input: &mut egui::RawInput) {
+        if let (Some(_), Some(p)) = (&self.path, self.pointer) {
+            raw_input.events.retain(|e| !matches!(e, egui::Event::PointerMoved(_) | egui::Event::PointerGone));
+            raw_input.events.push(egui::Event::PointerMoved(p));
+        }
     }
 
     pub fn tick(&mut self, ctx: &egui::Context) {

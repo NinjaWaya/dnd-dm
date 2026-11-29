@@ -264,7 +264,7 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
         rescan(app);
     }
 
-    egui::ScrollArea::vertical().show(ui, |ui| {
+    crate::ui::theme::edge_scroll(ui, egui::ScrollArea::vertical(), |ui| {
         let (name, pcs, enc_active, enc_round, enc_n, rev, log_len, join, port) = {
             let w = app.world.read().unwrap();
             (

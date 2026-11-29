@@ -221,3 +221,45 @@ pub fn accent(text: impl Into<String>) -> egui::RichText {
 pub fn primary(text: &str) -> egui::Button<'static> {
     egui::Button::new(egui::RichText::new(text.to_owned()).color(Color32::BLACK)).fill(ORANGE).stroke(Stroke::NONE)
 }
+
+/// How far in from an edge a scroll area may end and still get its bar on
+/// that edge: the app's 12 pt margin plus a panel's own.
+const EDGE_REACH: f32 = 32.0;
+
+/// A vertical scroll area whose bar sits on an edge instead of floating over
+/// the content: on the window's right edge for a page that ends near it (as
+/// in the player app), otherwise on the right edge of the panel it is in
+/// (the panel's separator line), however narrow the rows are. The area is
+/// widened over the margin to that edge and keeps the margin as padding
+/// inside it, so nothing in it moves; it takes only the height it uses.
+pub fn edge_scroll<R>(ui: &mut egui::Ui, area: egui::ScrollArea, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let rect = ui.available_rect_before_wrap();
+    let within = |gap: f32| (0.0..=EDGE_REACH).contains(&gap);
+    let to_window = ui.ctx().screen_rect().right() - rect.right();
+    // a panel clips to its own rectangle, so the clip edge is the panel's edge
+    let to_panel = ui.clip_rect().right() - rect.right();
+    let gap = if within(to_window) {
+        to_window
+    } else if within(to_panel) {
+        to_panel
+    } else {
+        0.0
+    };
+    let wide = egui::Rect::from_min_max(rect.min, egui::pos2(rect.right() + gap, rect.max.y));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(wide).layout(*ui.layout()));
+    let clip = ui.clip_rect();
+    child.set_clip_rect(egui::Rect::from_min_max(clip.min, egui::pos2(clip.right().max(wide.right()), clip.max.y)));
+    let pad = egui::Margin { left: 0, right: gap.round() as i8, top: 0, bottom: 0 };
+    let inner = area
+        .auto_shrink([false, true])
+        .show(&mut child, |ui| {
+            // rows too wide for the area are cut where they were before, not under the bar
+            let c = ui.clip_rect();
+            ui.set_clip_rect(egui::Rect::from_min_max(c.min, egui::pos2(c.right() - gap + ui.visuals().clip_rect_margin, c.max.y)));
+            egui::Frame::new().inner_margin(pad).show(ui, add).inner
+        })
+        .inner;
+    // the space the area takes in its parent, as an ordinary scroll area would
+    ui.advance_cursor_after_rect(egui::Rect::from_min_max(rect.min, egui::pos2(rect.right(), child.min_rect().bottom())));
+    inner
+}

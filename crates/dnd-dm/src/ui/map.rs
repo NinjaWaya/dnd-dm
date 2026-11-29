@@ -168,7 +168,7 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
 fn shelf_panel(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, status: &mut Option<(String, bool)>) {
     let st = &mut app.map;
     egui::SidePanel::left("map_shelf").resizable(false).exact_width(if ui.available_width() < 900.0 { 170.0 } else { 214.0 }).show_inside(ui, |ui| {
-        egui::ScrollArea::vertical().show(ui, |ui| {
+        theme::edge_scroll(ui, egui::ScrollArea::vertical(), |ui| {
             theme::section(ui, "Maps");
             let mut rows: Vec<(String, String, String, bool)> = vec![(w.campaign.map.chapter.clone(), w.campaign.map.id.clone(), w.campaign.map.name.clone(), true)];
             rows.extend(w.campaign.maps.iter().map(|m| (m.chapter.clone(), m.id.clone(), m.name.clone(), false)));
@@ -530,7 +530,7 @@ fn side_panel(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, preparing: bool
     let st = &mut app.map;
     let est = &mut app.encounter;
     egui::SidePanel::right("map_side").resizable(false).exact_width(236.0).show_inside(ui, |ui| {
-        egui::ScrollArea::vertical().show(ui, |ui| {
+        theme::edge_scroll(ui, egui::ScrollArea::vertical(), |ui| {
             tool_options(st, &mut w.campaign.map, ui);
 
             theme::section(ui, if preparing { "Waiting on this map" } else { "On the table" });

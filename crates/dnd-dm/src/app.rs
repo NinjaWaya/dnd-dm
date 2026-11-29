@@ -344,6 +344,10 @@ impl eframe::App for DmApp {
         });
     }
 
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        self.shot.pointer(raw_input);
+    }
+
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.maybe_autosave(true);
         if !self.no_save {
