@@ -4,6 +4,7 @@ size = "Medium"
 speed = 25
 darkvision = 60
 languages = ["Common", "Dwarvish"]
+tool_proficiencies = ["one of smith's tools, brewer's supplies or mason's tools"]
 description = "Bold and hardy, known as skilled warriors, miners and workers of stone and metal. Hill dwarves have keen senses, deep intuition and remarkable resilience."
 
 [[modifiers]]

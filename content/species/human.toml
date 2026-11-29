@@ -3,6 +3,7 @@ name = "Human"
 size = "Medium"
 speed = 30
 languages = ["Common"]
+language_choices = 1
 description = "Adaptable and ambitious. Humans gain +1 to every ability score and one extra language of their choice."
 
 [[modifiers]]

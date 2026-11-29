@@ -4,6 +4,7 @@ size = "Medium"
 speed = 30
 darkvision = 60
 languages = ["Common", "Elvish"]
+language_choices = 1
 description = "Graceful and long-lived. High elves have a keen mind, master at least the basics of magic, and learn one extra language."
 
 [[modifiers]]

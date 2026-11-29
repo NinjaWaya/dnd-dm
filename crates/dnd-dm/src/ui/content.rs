@@ -210,7 +210,7 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
             select(app, kind, &id);
         }
         ui.separator();
-        let one = match kind { Kind::Species => "species", Kind::Class => "class", Kind::Subclass => "subclass", Kind::Background => "background", Kind::Item => "item", Kind::Feat => "feat", Kind::Spell => "spell", Kind::Creature => "creature" };
+        let one = match kind { Kind::Species => "race", Kind::Class => "class", Kind::Subclass => "subclass", Kind::Background => "background", Kind::Item => "item", Kind::Feat => "feat", Kind::Spell => "spell", Kind::Creature => "creature" };
         section(ui, &format!("New {one}"));
         ui.add(crate::ui::theme::line_edit(&mut app.content.new_name).hint_text("Name").desired_width(f32::INFINITY));
         ui.add(crate::ui::theme::line_edit(&mut app.content.new_id).hint_text("id (auto from name)").desired_width(f32::INFINITY));

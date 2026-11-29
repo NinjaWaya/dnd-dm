@@ -310,7 +310,7 @@ impl<'a> Engine<'a> {
                 self.push_feature(t, &sp.name);
             }
         } else if !ch.species.is_empty() {
-            self.sheet.warnings.push(format!("unknown species '{}'", ch.species));
+            self.sheet.warnings.push(format!("unknown race '{}'", ch.species));
         }
         if let Some(bg) = lib.backgrounds.get(&ch.background) {
             self.push_mods(&bg.modifiers, &bg.name);
@@ -581,21 +581,29 @@ impl<'a> Engine<'a> {
         }
         let mut armor: BTreeSet<String> = BTreeSet::new();
         let mut weapons: BTreeSet<String> = BTreeSet::new();
-        let mut tools: BTreeSet<String> = ch.tool_proficiencies.iter().map(|s| norm(s)).collect();
-        let mut languages: BTreeSet<String> = ch.languages.iter().cloned().collect();
+        let mut tools: BTreeSet<String> = ch.tool_proficiencies.iter().filter(|s| !s.trim().is_empty()).map(|s| norm(s)).collect();
+        // tools given outright; "one musical instrument" and the like are the player's picks above
+        let given = |lines: &[String]| -> Vec<String> {
+            lines.iter().filter_map(|l| match crate::builder::read_tool_line(rules, l) {
+                crate::builder::ToolLine::Fixed(t) => Some(norm(&t)),
+                _ => None,
+            }).collect()
+        };
+        let mut languages: BTreeSet<String> = ch.languages.iter().filter(|l| !l.trim().is_empty()).cloned().collect();
         for cl in &ch.classes {
             if let Some(c) = lib.classes.get(&cl.class) {
                 armor.extend(c.armor_proficiencies.iter().map(|s| norm(s)));
                 weapons.extend(c.weapon_proficiencies.iter().map(|s| norm(s)));
-                tools.extend(c.tool_proficiencies.iter().map(|s| norm(s)));
+                tools.extend(given(&c.tool_proficiencies));
             }
         }
         if let Some(bg) = lib.backgrounds.get(&ch.background) {
-            tools.extend(bg.tool_proficiencies.iter().map(|s| norm(s)));
+            tools.extend(given(&bg.tool_proficiencies));
             languages.extend(bg.languages.iter().cloned());
         }
         if let Some(sp) = lib.species.get(&ch.species) {
             languages.extend(sp.languages.iter().cloned());
+            tools.extend(given(&sp.tool_proficiencies));
         }
         armor.extend(self.granted("proficiency.armor."));
         weapons.extend(self.granted("proficiency.weapon."));
@@ -712,7 +720,7 @@ impl<'a> Engine<'a> {
                 let roll = if first {
                     first = false;
                     die
-                } else if let Some(r) = cl.hp_rolls.get(lvl) {
+                } else if let Some(r) = cl.hp_rolls.get(lvl).filter(|r| **r > 0) {
                     *r as i32
                 } else if rules.hp_mode == "roll" && !cl.hp_rolls.is_empty() {
                     die / 2 + 1

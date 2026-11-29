@@ -249,3 +249,31 @@ impl Character {
         s.trim_matches('_').to_string()
     }
 }
+
+/// The nine alignments, row by row: lawful / neutral / chaotic across,
+/// good / neutral / evil down.
+pub const ALIGNMENTS: [&str; 9] = ["Lawful Good", "Neutral Good", "Chaotic Good", "Lawful Neutral", "Neutral", "Chaotic Neutral", "Lawful Evil", "Neutral Evil", "Chaotic Evil"];
+
+/// Which of the nine alignments a typed one is ("chaotic good", "LG",
+/// "true neutral"), if any.
+pub fn alignment_of(text: &str) -> Option<&'static str> {
+    let t = text.trim().to_lowercase().replace(['-', '_'], " ");
+    let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
+    let short = ["lg", "ng", "cg", "ln", "n", "cn", "le", "ne", "ce"];
+    ALIGNMENTS.iter().zip(short).find(|(a, s)| a.to_lowercase() == t || *s == t).map(|(a, _)| *a).or_else(|| matches!(t.as_str(), "true neutral" | "neutral neutral" | "tn").then_some("Neutral"))
+}
+
+#[cfg(test)]
+mod alignment_tests {
+    use super::*;
+
+    #[test]
+    fn typed_alignments_are_recognised() {
+        assert_eq!(alignment_of(" chaotic  good "), Some("Chaotic Good"));
+        assert_eq!(alignment_of("LE"), Some("Lawful Evil"));
+        assert_eq!(alignment_of("True Neutral"), Some("Neutral"));
+        assert_eq!(alignment_of("lawful-neutral"), Some("Lawful Neutral"));
+        assert_eq!(alignment_of("grumpy"), None);
+        assert_eq!(alignment_of(""), None);
+    }
+}

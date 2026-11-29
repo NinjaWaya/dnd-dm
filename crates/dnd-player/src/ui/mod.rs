@@ -1,3 +1,4 @@
+pub mod browse;
 pub mod connect;
 pub mod map;
 pub mod create;

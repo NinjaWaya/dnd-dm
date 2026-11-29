@@ -115,7 +115,7 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
     // ---- bottom bar: at most six places, the rest behind "More"
     egui::TopBottomPanel::bottom("tabs").frame(egui::Frame::new().fill(theme::BG).inner_margin(egui::Margin { left: 4, right: 4, top: 4, bottom: 4 + inset_bottom as i8 })).show(ctx, |ui| {
         let caster = app.sheet.as_ref().map(|s| !s.spellcasting.is_empty()).unwrap_or(true);
-        let mut nav: Vec<(Tab, &str, &str)> = vec![(Tab::Stats, Tab::Stats.icon(), "Stats"), (Tab::Combat, Tab::Combat.icon(), "Combat")];
+        let mut nav: Vec<(Tab, &str, &str)> = vec![(Tab::Stats, Tab::Stats.icon(), "Character\nSheet"), (Tab::Combat, Tab::Combat.icon(), "Combat")];
         if caster {
             nav.push((Tab::Spells, Tab::Spells.icon(), "Spells"));
         }
@@ -134,8 +134,17 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
                     if sel {
                         ui.painter().rect_filled(rect.shrink2(egui::vec2(3.0, 1.0)), theme::R_CTRL, theme::ORANGE_FAINT);
                     }
-                    ui.painter().text(rect.center() + egui::vec2(0.0, -9.0), egui::Align2::CENTER_CENTER, icon, egui::FontId::proportional(21.0), col);
-                    ui.painter().text(rect.center() + egui::vec2(0.0, 15.0), egui::Align2::CENTER_CENTER, label, egui::FontId::proportional(13.0), col);
+                    // a two-line label ("Character / Sheet") sits a little higher and smaller
+                    let two = label.contains('\n');
+                    let (icon_y, label_y, size) = if two { (-13.0, 13.0, 11.0) } else { (-9.0, 15.0, 13.0) };
+                    ui.painter().text(rect.center() + egui::vec2(0.0, icon_y), egui::Align2::CENTER_CENTER, icon, egui::FontId::proportional(21.0), col);
+                    let galley = ui.painter().layout(label.to_string(), egui::FontId::proportional(size), col, f32::INFINITY);
+                    let at = rect.center() + egui::vec2(0.0, label_y) - galley.size() / 2.0;
+                    // each line centred on the tab
+                    let mut job = (*galley.job).clone();
+                    job.halign = egui::Align::Center;
+                    let galley = ui.painter().layout_job(job);
+                    ui.painter().galley(egui::pos2(rect.center().x, at.y), galley, col);
                 }
                 if resp.clicked() {
                     app.tab = if more { app.ui_state.more_tab.unwrap_or(Tab::Dice) } else { t };
@@ -279,34 +288,75 @@ fn tiles_row(ui: &mut egui::Ui, items: &[(&str, String, String)]) {
 
 // ------------------------------------------------------------------ Stats
 
+/// One outlined panel of side-by-side numbers (label, value, small line,
+/// glossary key), split by thin lines. Returns the column tapped.
+fn stat_strip(ui: &mut egui::Ui, items: &[(&str, String, &str, &str)]) -> Option<usize> {
+    let n = items.len().max(1);
+    let mut tapped = None;
+    let frame = egui::Frame::new().fill(theme::CARD).stroke(egui::Stroke::new(1.0, theme::ORANGE_DIM)).corner_radius(theme::R_CARD).inner_margin(egui::Margin::symmetric(4, 12));
+    frame.show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        let col = (ui.available_width() / n as f32).floor();
+        // every column starts at the top, whatever its height
+        ui.with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            for (i, (label, value, sub, key)) in items.iter().enumerate() {
+                let r = ui
+                    .allocate_ui_with_layout(egui::vec2(col, 0.0), egui::Layout::top_down(egui::Align::Center), |ui| {
+                        ui.set_width(col);
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.label(egui::RichText::new(label.to_uppercase()).color(theme::MUTED).size(10.5).extra_letter_spacing(0.4));
+                        ui.label(egui::RichText::new(value).color(theme::TEXT).size(28.0).strong());
+                        ui.label(egui::RichText::new(if sub.is_empty() { " " } else { sub }).color(theme::MUTED).size(11.0));
+                    })
+                    .response;
+                if r.interact(egui::Sense::click()).clicked() {
+                    tapped = Some(i);
+                }
+                dnd_mapview::help::term_in_corner(ui, r.rect.translate(egui::vec2(0.0, -6.0)), key);
+                // a thin line between columns
+                if i + 1 < n {
+                    let x = r.rect.right();
+                    ui.painter().vline(x, r.rect.y_range().shrink(4.0), egui::Stroke::new(1.0, theme::LINE));
+                }
+            }
+        });
+    });
+    tapped
+}
+
 fn stats_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
     let s = sheet(app);
     for w in &s.warnings {
         ui.colored_label(theme::ORANGE, format!("⚠ {w}"));
     }
+    // the numbers a fight needs, apart from the abilities
+    section(ui, "Combat stats");
+    let combat = [
+        ("Armor", s.ac.to_string(), "class", "armor_class"),
+        ("Initiative", bonus(s.initiative), "tap to roll", "initiative"),
+        ("Speed", s.speed.to_string(), "ft", "speed"),
+        ("Prof", bonus(s.proficiency_bonus), "bonus", "proficiency_bonus"),
+    ];
+    if stat_strip(ui, &combat) == Some(1) {
+        app.roll(&format!("1d20 {}", signed(s.initiative)), "Initiative");
+    }
+
     // tap a score to roll a check with it
+    section(ui, "Abilities");
     let ab: Vec<(String, i32, i32)> = s.abilities.iter().map(|(k, v)| (k.to_string(), dnd_core::ability_mod(v), v)).collect();
     for row in ab.chunks(3) {
         let n = row.len() as f32;
         let w = ((ui.available_width() - ui.spacing().item_spacing.x * (n - 1.0)) / n).floor().max(60.0);
         ui.horizontal(|ui| {
             for (k, m, v) in row {
-                if tile(ui, w, k, &bonus(*m), &v.to_string()).clicked() {
+                if tile(ui, w, dnd_core::sheet::ability_name(k), &bonus(*m), &v.to_string()).clicked() {
                     app.roll(&format!("1d20 {}", signed(*m)), &format!("{} check", dnd_core::sheet::ability_name(k)));
                 }
             }
         });
     }
-    tiles_row(
-        ui,
-        &[
-            ("Armor", s.ac.to_string(), String::new()),
-            ("Init", bonus(s.initiative), String::new()),
-            ("Speed", format!("{}", s.speed), "ft".into()),
-            ("Prof", bonus(s.proficiency_bonus), String::new()),
-        ],
-    );
-    ui.label(theme::muted("Tap a score, a save or a skill to roll it.").small());
+    ui.label(theme::muted("Tap an ability, a save or a skill to roll it.").small());
 
     let s = sheet(app);
     section(ui, "Saving throws");
@@ -358,12 +408,61 @@ fn stats_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
     });
 
     section(ui, "Proficiencies & languages");
-    ui.label(format!("Armor: {}", s.proficiencies.armor.join(", ")));
-    ui.label(format!("Weapons: {}", s.proficiencies.weapons.join(", ")));
-    ui.label(format!("Tools: {}", s.proficiencies.tools.join(", ")));
+    let words = |v: &[String]| v.iter().map(|x| x.replace('_', " ")).collect::<Vec<_>>().join(", ");
+    ui.label(format!("Armor: {}", words(&s.proficiencies.armor)));
+    ui.label(format!("Weapons: {}", words(&s.proficiencies.weapons)));
+    ui.label(format!("Tools: {}", words(&s.proficiencies.tools)));
     ui.label(format!("Languages: {}", s.proficiencies.languages.join(", ")));
     if s.darkvision > 0 {
         ui.label(format!("Darkvision {} ft", s.darkvision));
+    }
+
+    // every feature and trait, with where it came from; tap a name for the rest
+    if !s.features.is_empty() {
+        section(ui, "Features & traits");
+        ui.label(theme::muted("Tap a feature to read what it does.").small());
+        for f in &s.features {
+            feature_card(ui, f);
+        }
+    }
+}
+
+/// Where a feature came from, for the line under its name.
+fn feature_origin(f: &dnd_core::sheet::FeatureLine) -> String {
+    let mut s = if f.source.is_empty() { "From your character".to_string() } else { format!("From {}", f.source) };
+    if f.level > 1 {
+        s.push_str(&format!(" · level {}", f.level));
+    }
+    if let Some(u) = f.uses {
+        s.push_str(&format!(" · {u}× per {}", if f.recharge.is_empty() { "rest" } else { &f.recharge }));
+    }
+    s
+}
+
+/// A feature as a card: its name and origin; tapped, its description too.
+/// Opens offline as well, when the rest of the sheet is read-only.
+fn feature_card(ui: &mut egui::Ui, f: &dnd_core::sheet::FeatureLine) {
+    let id = egui::Id::new(("feature_card", &f.name, &f.source));
+    let open = ui.data(|d| d.get_temp::<bool>(id)).unwrap_or(false);
+    let frame = if open { theme::card_hi() } else { theme::card() };
+    let r = frame.show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new(if open { "–" } else { "+" }).color(theme::ORANGE));
+            ui.vertical(|ui| {
+                ui.label(egui::RichText::new(&f.name).strong().size(16.0));
+                ui.add(egui::Label::new(theme::muted(feature_origin(f)).small()).wrap());
+            });
+        });
+        if open {
+            ui.add_space(4.0);
+            let text = if f.description.trim().is_empty() { "No description." } else { f.description.as_str() };
+            ui.add(egui::Label::new(text).wrap());
+        }
+    });
+    let card = ui.interact(r.response.rect, id.with("tap"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    if dnd_mapview::help::tapped(ui, &card) {
+        ui.data_mut(|d| d.insert_temp(id, !open));
     }
 }
 
@@ -984,5 +1083,86 @@ mod tests {
         assert_eq!(coins_total(&dnd_core::Currency { gp: 10, ..Default::default() }), "10 gp");
         assert_eq!(coins_total(&dnd_core::Currency::default()), "0 gp");
         assert_eq!(coins_line(&dnd_core::Currency::default()), "no coins");
+    }
+
+    /// The Spells tab of a wizard's sheet while away from the DM: a tap on a
+    /// spell's name opens its description.
+    #[cfg(not(target_os = "android"))]
+    #[test]
+    fn spells_open_on_the_sheet_offline() {
+        let dir = std::env::temp_dir().join(format!("dnd-player-test-sheet-spells-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut app = PlayerApp::with_context(&ctx, dir.clone());
+        let lib = app.builder_lib.clone().expect("the standard content is built in");
+        let mut ch = Character::new("thia", "Thia");
+        ch.species = "elf".into();
+        ch.classes = vec![dnd_core::ClassLevel { class: "wizard".into(), level: 1, ..Default::default() }];
+        ch.spells.known = vec!["fire_bolt".into(), "magic_missile".into()];
+        ch.spells.prepared = vec!["magic_missile".into()];
+        app.sheet = Some(dnd_core::derive(&ch, &lib));
+        app.character = Some(ch);
+        app.screen = Screen::Sheet;
+        app.tab = Tab::Spells;
+        app.online = false;
+        let size = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(420.0, 900.0));
+        let mut draw = |app: &mut PlayerApp, events: Vec<egui::Event>| {
+            let out = ctx.run(egui::RawInput { screen_rect: Some(size), events, ..Default::default() }, |ctx| show(app, ctx));
+            let mut found: Vec<(String, egui::Pos2)> = Vec::new();
+            for (_, node) in out.platform_output.accesskit_update.map(|u| u.nodes).unwrap_or_default() {
+                if let (Some(l), Some(b)) = (node.label(), node.bounds()) {
+                    found.push((l.to_string(), egui::pos2(b.x0 as f32 + 4.0, ((b.y0 + b.y1) / 2.0) as f32)));
+                }
+            }
+            found
+        };
+        draw(&mut app, vec![]);
+        let shown = draw(&mut app, vec![]);
+        // Magic Missile is the second spell; its name sits left of its Cast button
+        let mut casts: Vec<f32> = shown.iter().filter(|(l, _)| l == "Cast").map(|(_, p)| p.y).collect();
+        casts.sort_by(|a, b| a.total_cmp(b));
+        let p = egui::pos2(120.0, *casts.get(1).unwrap_or_else(|| panic!("two spells: {shown:?}")) - 8.0);
+        let button = |pressed| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        draw(&mut app, vec![egui::Event::PointerMoved(p), button(true)]);
+        draw(&mut app, vec![button(false)]);
+        assert_eq!(app.ui_state.spell_open, "magic_missile", "the description opens offline");
+        draw(&mut app, vec![egui::Event::PointerMoved(p), button(true)]);
+        draw(&mut app, vec![button(false)]);
+        assert_eq!(app.ui_state.spell_open, "", "and closes again");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A feature card opens and closes on a tap, also on a read-only
+    /// (offline) sheet, and says where the feature came from.
+    #[test]
+    fn feature_cards_open_offline_and_name_their_origin() {
+        let f = dnd_core::sheet::FeatureLine { name: "Arcane Recovery".into(), source: "Wizard".into(), level: 2, description: "Get slots back.".into(), uses: Some(1), recharge: "long rest".into(), ..Default::default() };
+        assert_eq!(feature_origin(&f), "From Wizard · level 2 · 1× per long rest");
+        let ctx = egui::Context::default();
+        let mut rect = egui::Rect::NOTHING;
+        let mut frame = |events: Vec<egui::Event>, rect: &mut egui::Rect| {
+            let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 600.0))), events, ..Default::default() };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    ui.disable();
+                    let top = ui.cursor().min;
+                    feature_card(ui, &f);
+                    *rect = egui::Rect::from_min_max(top, egui::pos2(ui.max_rect().right(), ui.cursor().min.y));
+                });
+            });
+        };
+        let open = || ctx.data(|d| d.get_temp::<bool>(egui::Id::new(("feature_card", "Arcane Recovery", "Wizard")))).unwrap_or(false);
+        let mut tap = |rect: &mut egui::Rect| {
+            frame(vec![], rect);
+            let p = egui::pos2(rect.right() - 20.0, rect.top() + 10.0);
+            let b = |pressed| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            frame(vec![egui::Event::PointerMoved(p), b(true)], rect);
+            frame(vec![b(false)], rect);
+        };
+        tap(&mut rect);
+        assert!(open(), "a tap at the card's edge opens it");
+        tap(&mut rect);
+        assert!(!open(), "and closes it");
     }
 }

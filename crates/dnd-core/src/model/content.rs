@@ -38,7 +38,7 @@ impl Kind {
     }
     pub fn label(self) -> &'static str {
         match self {
-            Kind::Species => "Species",
+            Kind::Species => "Races",
             Kind::Class => "Classes",
             Kind::Subclass => "Subclasses",
             Kind::Background => "Backgrounds",
@@ -73,6 +73,12 @@ pub struct Species {
     pub darkvision: u32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub languages: Vec<String>,
+    /// Languages of the player's choice this race adds ("one extra language").
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub language_choices: u32,
+    /// Tools this race is proficient with; "one of smith's tools, brewer's supplies or mason's tools" is a choice.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tool_proficiencies: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub traits: Vec<Feature>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

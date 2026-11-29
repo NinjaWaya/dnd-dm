@@ -87,6 +87,30 @@ pub fn toggle_suggestion(ch: &mut Character, fills: &str, line: &str) {
     }
 }
 
+/// One pick per suggestion table: put `line` in the field in place of any
+/// other line from the same table (`options`, plus `also`, such as the
+/// player's own text for it), or take it out if it is the one there now.
+/// Whatever else the field holds stays.
+pub fn pick_suggestion(ch: &mut Character, fills: &str, options: &[String], also: &[&str], line: &str) {
+    let Some(field) = suggestion_field(ch, fills) else { return };
+    let line = line.trim();
+    let was_on = field.lines().any(|l| l.trim() == line);
+    let ours = |l: &str| {
+        let l = l.trim();
+        !l.is_empty() && (options.iter().any(|o| o.trim() == l) || also.iter().any(|o| o.trim() == l))
+    };
+    let mut kept: Vec<&str> = field.lines().filter(|l| !ours(l) && l.trim() != line).collect();
+    if !was_on && !line.is_empty() {
+        kept.push(line);
+    }
+    *field = kept.join("\n");
+}
+
+/// The line of this table the field holds now, if any.
+pub fn picked_suggestion<'a>(ch: &Character, fills: &str, options: &'a [String]) -> Option<&'a String> {
+    options.iter().find(|o| has_suggestion(ch, fills, o))
+}
+
 /// Visible items, id -> name.
 pub fn item_names(lib: &Library) -> BTreeMap<String, String> {
     lib.items.values().filter(|i| !i.hidden).map(|i| (i.id.clone(), i.name.clone())).collect()
@@ -142,15 +166,221 @@ fn same_numbers(a: &[i32], b: &[i32]) -> bool {
     a == b
 }
 
+/// Languages a race and background give outright: (language, where from).
+pub fn fixed_languages(species: Option<&Species>, background: Option<&Background>) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    for (langs, from) in [species.map(|s| (&s.languages, &s.name)), background.map(|b| (&b.languages, &b.name))].into_iter().flatten() {
+        for l in langs {
+            if !out.iter().any(|(x, _)| x.eq_ignore_ascii_case(l)) {
+                out.push((l.clone(), from.clone()));
+            }
+        }
+    }
+    out
+}
+
+/// One entry per language the player may choose, naming what gives it:
+/// the race's extra languages (its `language_choices`, or an "Extra
+/// Language" trait in older content), then the background's.
+pub fn language_slots(species: Option<&Species>, background: Option<&Background>) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(s) = species {
+        let n = if s.language_choices > 0 { s.language_choices } else { s.traits.iter().filter(|t| t.name.trim().eq_ignore_ascii_case("extra language")).count() as u32 };
+        out.extend((0..n).map(|_| s.name.clone()));
+    }
+    if let Some(b) = background {
+        out.extend((0..b.language_choices).map(|_| b.name.clone()));
+    }
+    out
+}
+
+/// The languages a player picked, checked: each one the campaign knows
+/// (spelled its way), none they already speak, no more than they may pick.
+/// Blank picks (not chosen yet) are skipped.
+pub fn chosen_languages(rules: &Rules, species: Option<&Species>, background: Option<&Background>, picked: &[String]) -> Result<Vec<String>, String> {
+    let fixed = fixed_languages(species, background);
+    let room = language_slots(species, background).len();
+    let mut out: Vec<String> = Vec::new();
+    for l in picked.iter().map(|l| l.trim()).filter(|l| !l.is_empty()) {
+        let known = rules.languages.iter().find(|x| x.eq_ignore_ascii_case(l)).ok_or_else(|| format!("'{l}' is not a language you can pick"))?;
+        if fixed.iter().any(|(x, _)| x.eq_ignore_ascii_case(known)) || out.contains(known) {
+            return Err(format!("you already speak {known}"));
+        }
+        out.push(known.clone());
+    }
+    if out.len() > room {
+        return Err(format!("you may choose {room} language(s)"));
+    }
+    Ok(out)
+}
+
+/// A tool proficiency the player chooses: what gives it, a short label
+/// ("a musical instrument") and the tools it may be.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ToolSlot {
+    pub from: String,
+    pub label: String,
+    pub options: Vec<String>,
+}
+
+/// How a line of tool proficiencies reads: a tool given outright (spelled
+/// the campaign's way when it knows it), or a number of picks from a group
+/// ("three musical instruments of your choice", "one type of artisan's
+/// tools or one musical instrument") or from a list ("one of smith's tools,
+/// brewer's supplies or mason's tools").
+pub enum ToolLine {
+    Fixed(String),
+    Choice { count: u32, label: String, options: Vec<String> },
+}
+
+/// "a, b or c".
+fn or_list(items: &[String]) -> String {
+    match items.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
+        _ => items.join(""),
+    }
+}
+
+pub fn read_tool_line(rules: &Rules, text: &str) -> ToolLine {
+    let t = text.trim().to_lowercase().replace('’', "'");
+    let first = t.split_whitespace().next().unwrap_or("");
+    let count = match first {
+        "one" | "a" | "an" | "any" => 1,
+        "two" => 2,
+        "three" => 3,
+        "four" => 4,
+        _ => 0,
+    };
+    if count > 0 || t.contains("of your choice") {
+        let count = count.max(1);
+        let mut groups: Vec<(&str, &str)> = Vec::new();
+        for (word, group, label) in [("artisan", "artisan", "artisan's tools"), ("instrument", "instrument", "a musical instrument"), ("gaming", "gaming", "a gaming set")] {
+            if t.contains(word) {
+                groups.push((group, label));
+            }
+        }
+        let options: Vec<String> = if groups.is_empty() {
+            // a list of named tools
+            rules.tools.iter().filter(|x| t.contains(&x.name.to_lowercase())).map(|x| x.name.clone()).collect()
+        } else {
+            rules.tools.iter().filter(|x| groups.iter().any(|(g, _)| *g == x.group)).map(|x| x.name.clone()).collect()
+        };
+        if !options.is_empty() {
+            let label = if groups.is_empty() { or_list(&options) } else { groups.iter().map(|(_, l)| *l).collect::<Vec<_>>().join(" or ") };
+            return ToolLine::Choice { count, label, options };
+        }
+    }
+    let known = rules.tools.iter().find(|x| x.name.to_lowercase() == t).map(|x| x.name.clone());
+    ToolLine::Fixed(known.unwrap_or_else(|| text.trim().to_string()))
+}
+
+/// Tools a race, class and background give outright, (tool, where from),
+/// and one slot per tool the player chooses, in that order.
+pub fn tool_grants(rules: &Rules, species: Option<&Species>, class: Option<&Class>, background: Option<&Background>) -> (Vec<(String, String)>, Vec<ToolSlot>) {
+    let mut fixed: Vec<(String, String)> = Vec::new();
+    let mut slots: Vec<ToolSlot> = Vec::new();
+    // older content keeps a race's tool in a "Tool Proficiency" trait:
+    // "...one artisan's tool of your choice: smith's tools, brewer's supplies or mason's tools."
+    let from_traits: Vec<String> = species
+        .filter(|s| s.tool_proficiencies.is_empty())
+        .map(|s| {
+            s.traits
+                .iter()
+                .filter(|t| t.name.to_lowercase().contains("tool proficiency"))
+                .filter_map(|t| t.description.split_once(':').map(|(_, list)| format!("one of {}", list.trim().trim_end_matches('.'))))
+                .collect()
+        })
+        .unwrap_or_default();
+    let species_tools = species.map(|s| if s.tool_proficiencies.is_empty() { &from_traits } else { &s.tool_proficiencies });
+    let sources = [species.zip(species_tools).map(|(s, t)| (t, &s.name)), class.map(|c| (&c.tool_proficiencies, &c.name)), background.map(|b| (&b.tool_proficiencies, &b.name))];
+    for (lines, from) in sources.into_iter().flatten() {
+        for line in lines {
+            match read_tool_line(rules, line) {
+                ToolLine::Fixed(name) => {
+                    if !fixed.iter().any(|(x, _)| x.eq_ignore_ascii_case(&name)) {
+                        fixed.push((name, from.clone()));
+                    }
+                }
+                ToolLine::Choice { count, label, options } => {
+                    for _ in 0..count {
+                        slots.push(ToolSlot { from: from.clone(), label: label.clone(), options: options.clone() });
+                    }
+                }
+            }
+        }
+    }
+    (fixed, slots)
+}
+
+/// The tools a player picked, one per slot in order, checked: each one the
+/// slot allows, not one they already have, none twice. Blank picks (not
+/// chosen yet) are skipped.
+pub fn chosen_tools(rules: &Rules, species: Option<&Species>, class: Option<&Class>, background: Option<&Background>, picked: &[String]) -> Result<Vec<String>, String> {
+    let (fixed, slots) = tool_grants(rules, species, class, background);
+    if picked.len() > slots.len() && picked.iter().skip(slots.len()).any(|p| !p.trim().is_empty()) {
+        return Err(format!("you may choose {} tool(s)", slots.len()));
+    }
+    let mut out: Vec<String> = Vec::new();
+    for (slot, p) in slots.iter().zip(picked) {
+        let p = p.trim();
+        if p.is_empty() {
+            continue;
+        }
+        let tool = slot.options.iter().find(|o| o.eq_ignore_ascii_case(p)).ok_or_else(|| format!("'{p}' isn't one of {} (from {})", slot.label, slot.from))?;
+        if fixed.iter().any(|(x, _)| x.eq_ignore_ascii_case(tool)) || out.contains(tool) {
+            return Err(format!("you already have {tool}"));
+        }
+        out.push(tool.clone());
+    }
+    Ok(out)
+}
+
+/// The hit die result a level gives when nothing was rolled or entered:
+/// half the die, plus one (d8: 5).
+pub fn hit_die_average(die: u32) -> u32 {
+    die / 2 + 1
+}
+
+/// A hit point roll for one level after the first: never below the average.
+pub fn roll_level_hit_points(die: u32, rng: &mut crate::Rng) -> u32 {
+    rng.roll_die(die.max(1)).max(hit_die_average(die))
+}
+
+/// The per-level hit die results a player sent, checked: one entry per
+/// level up to `level` (index 0 is 1st level, which always takes the whole
+/// die), each from 1 to the die. Empty (every level at the average) stays
+/// empty; a missing level takes the average.
+pub fn level_hit_points(class: &Class, level: u32, sent: &[u32]) -> Result<Vec<u32>, String> {
+    let die = class.hit_die.max(1);
+    if sent.iter().skip(1).all(|r| *r == 0) || level <= 1 {
+        return Ok(Vec::new());
+    }
+    let mut out = vec![die];
+    for lvl in 1..level as usize {
+        let r = sent.get(lvl).copied().unwrap_or(0);
+        let r = if r == 0 { hit_die_average(die) } else { r };
+        if r > die {
+            return Err(format!("hit points for level {}: 1 to {} on a d{die}", lvl + 1, die));
+        }
+        out.push(r);
+    }
+    Ok(out)
+}
+
+/// Lowest and highest base score a player may set with the standard array.
+pub const SCORE_MIN: i32 = 3;
+pub const SCORE_MAX: i32 = 20;
+
 /// Check the ability scores against the chosen method. `rolled` is the set
 /// the server rolled for this device (empty = not rolled yet). `Ok` or a
 /// sentence the player can act on.
 pub fn check_abilities(a: &Abilities, method: &str, rules: &Rules, rolled: &[i32]) -> Result<(), String> {
     let scores: Vec<i32> = a.iter().map(|(_, v)| v).collect();
     match method {
+        // starts from the standard array; each score may then be set freely
         "standard_array" => {
-            if !same_numbers(&scores, &rules.standard_array) {
-                return Err(format!("use each of {:?} exactly once", rules.standard_array));
+            if scores.iter().any(|s| !(SCORE_MIN..=SCORE_MAX).contains(s)) {
+                return Err(format!("scores must be {SCORE_MIN} to {SCORE_MAX}"));
             }
         }
         "point_buy" => {
@@ -346,7 +576,7 @@ pub fn prepare_player_character(lib: &Library, campaign: &Campaign, player: &str
     if name.is_empty() {
         return Err("give your character a name".into());
     }
-    let species = lib.species.get(&up.species).filter(|s| !s.hidden).ok_or("pick a species")?;
+    let species = lib.species.get(&up.species).filter(|s| !s.hidden).ok_or("pick a race")?;
     let class = lib.classes.get(up_class.map(|c| c.class.as_str()).unwrap_or("")).filter(|c| !c.hidden).ok_or("pick a class")?;
     let background = if up.background.is_empty() { None } else { Some(lib.backgrounds.get(&up.background).filter(|b| !b.hidden).ok_or("that background is not available")?) };
     check_abilities(&up.base_abilities, &up.ability_method, &lib.rules, cx.rolled)?;
@@ -418,7 +648,12 @@ pub fn prepare_player_character(lib: &Library, campaign: &Campaign, player: &str
     ch.player = player.to_string();
     ch.species = species.id.clone();
     ch.background = background.map(|b| b.id.clone()).unwrap_or_default();
-    ch.classes = vec![ClassLevel { class: class.id.clone(), subclass, level, ..Default::default() }];
+    // the languages their race and background let them choose
+    ch.languages = chosen_languages(&lib.rules, Some(species), background, &up.languages)?;
+    // and the tools they let them choose
+    ch.tool_proficiencies = chosen_tools(&lib.rules, Some(species), Some(class), background, &up.tool_proficiencies)?;
+    let hp_rolls = level_hit_points(class, level, up_class.map(|c| c.hp_rolls.as_slice()).unwrap_or(&[]))?;
+    ch.classes = vec![ClassLevel { class: class.id.clone(), subclass, level, hp_rolls }];
     ch.base_abilities = up.base_abilities;
     ch.ability_method = up.ability_method.clone();
     ch.skill_proficiencies = skills;
@@ -593,7 +828,7 @@ mod tests {
         assert!(bad(&|c| c.species = "lich".into()), "hidden content is not for players");
         assert!(bad(&|c| c.classes.clear()));
         assert!(bad(&|c| c.background = "noble".into()));
-        assert!(bad(&|c| c.base_abilities.str = 18), "not the standard array");
+        assert!(bad(&|c| c.base_abilities.str = 21), "above 20");
         assert!(bad(&|c| c.skill_proficiencies = vec!["arcana".into()]), "not a rogue skill here");
         assert!(bad(&|c| c.skill_proficiencies = vec!["stealth".into(), "deception".into(), "acrobatics".into()]));
         assert!(bad(&|c| {
@@ -643,6 +878,97 @@ mod tests {
         assert!(prepare_player_character(&lib, &camp, "Sam", &up, &cx(5)).is_err());
         up.advancements = vec![Advancement { level: 8, feat: Some("lucky".into()), ..Default::default() }];
         assert!(prepare_player_character(&lib, &camp, "Sam", &up, &cx(5)).is_err(), "level 8 is not reached");
+    }
+
+    #[test]
+    fn tools_come_fixed_or_chosen() {
+        let rules = Rules::default();
+        assert_eq!(rules.tools.len(), 17 + 4 + 10 + 8, "the SRD's tools");
+        let dwarf = Species { name: "Dwarf".into(), tool_proficiencies: vec!["one of smith's tools, brewer's supplies or mason's tools".into()], ..Default::default() };
+        let monk = Class { name: "Monk".into(), tool_proficiencies: vec!["one type of artisan's tools or one musical instrument".into()], ..Default::default() };
+        let bard = Class { name: "Bard".into(), tool_proficiencies: vec!["three musical instruments of your choice".into()], ..Default::default() };
+        let criminal = Background { name: "Criminal".into(), tool_proficiencies: vec!["one type of gaming set".into(), "thieves' tools".into()], ..Default::default() };
+        let (fixed, slots) = tool_grants(&rules, Some(&dwarf), Some(&monk), Some(&criminal));
+        assert_eq!(fixed, vec![("Thieves' tools".to_string(), "Criminal".to_string())]);
+        assert_eq!(slots.iter().map(|s| (s.from.as_str(), s.options.len())).collect::<Vec<_>>(), vec![("Dwarf", 3), ("Monk", 17 + 10), ("Criminal", 4)]);
+        assert_eq!(slots[1].label, "artisan's tools or a musical instrument");
+        assert_eq!(tool_grants(&rules, None, Some(&bard), None).1.len(), 3, "three instruments");
+        let pick = |v: &[&str]| chosen_tools(&rules, Some(&dwarf), Some(&monk), Some(&criminal), &v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert_eq!(pick(&["smith's tools", "Lute", ""]).unwrap(), vec!["Smith's tools", "Lute"]);
+        assert!(pick(&["Lute"]).is_err(), "a lute isn't a dwarf's tool");
+        assert!(pick(&["Mason's tools", "Mason's tools"]).is_err(), "not twice");
+        assert!(pick(&["", "", "", "Drum"]).is_err(), "only three picks");
+        // a race with only the trait text
+        let old = Species { name: "Dwarf".into(), traits: vec![Feature { name: "Tool Proficiency".into(), description: "Proficiency with one artisan's tool of your choice: smith's tools, brewer's supplies or mason's tools.".into(), ..Default::default() }], ..Default::default() };
+        assert_eq!(tool_grants(&rules, Some(&old), None, None).1[0].options.len(), 3);
+    }
+
+    #[test]
+    fn languages_come_fixed_or_chosen() {
+        let rules = Rules::default();
+        let elf = Species { name: "Elf (High)".into(), languages: vec!["Common".into(), "Elvish".into()], language_choices: 1, ..Default::default() };
+        let acolyte = Background { name: "Acolyte".into(), language_choices: 2, ..Default::default() };
+        assert_eq!(fixed_languages(Some(&elf), Some(&acolyte)), vec![("Common".to_string(), "Elf (High)".to_string()), ("Elvish".to_string(), "Elf (High)".to_string())]);
+        assert_eq!(language_slots(Some(&elf), Some(&acolyte)), vec!["Elf (High)", "Acolyte", "Acolyte"]);
+        let pick = |v: &[&str]| chosen_languages(&rules, Some(&elf), Some(&acolyte), &v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert_eq!(pick(&["draconic", "", "Deep Speech"]).unwrap(), vec!["Draconic", "Deep Speech"], "spelled the campaign's way; blanks skipped");
+        assert!(pick(&["Elvish"]).is_err(), "already spoken");
+        assert!(pick(&["Klingon"]).is_err(), "not a language here");
+        assert!(pick(&["Giant", "Orc", "Sylvan", "Goblin"]).is_err(), "only three picks");
+        // older content: an "Extra Language" trait still counts as one pick
+        let human = Species { name: "Human".into(), traits: vec![Feature { name: "Extra Language".into(), ..Default::default() }], ..Default::default() };
+        assert_eq!(language_slots(Some(&human), None).len(), 1);
+    }
+
+    #[test]
+    fn level_hit_points_are_kept_when_legal() {
+        let lib = lib();
+        let camp = Campaign::new("T");
+        let mut up = upload();
+        up.classes[0].level = 3;
+        up.classes[0].subclass = Some("thief".into());
+        // rogue d8, con 13 (+1): 8+1, then 8+1 and 2+1
+        up.classes[0].hp_rolls = vec![0, 8, 2];
+        let ch = prepare_player_character(&lib, &camp, "Sam", &up, &cx(1)).unwrap();
+        assert_eq!(ch.classes[0].hp_rolls, vec![8, 8, 2]);
+        assert_eq!(crate::sheet::derive(&ch, &lib).hp_max, 9 + 9 + 3);
+        // nothing sent: the average (5 on a d8) for every level after the first
+        up.classes[0].hp_rolls.clear();
+        let ch = prepare_player_character(&lib, &camp, "Sam", &up, &cx(1)).unwrap();
+        assert_eq!(crate::sheet::derive(&ch, &lib).hp_max, 9 + 6 + 6);
+        up.classes[0].hp_rolls = vec![0, 9, 4];
+        assert!(prepare_player_character(&lib, &camp, "Sam", &up, &cx(1)).is_err(), "a 9 on a d8");
+        // a roll never comes out under the average
+        let mut rng = crate::Rng::seeded(7);
+        assert!((0..200).all(|_| (5..=8).contains(&roll_level_hit_points(8, &mut rng))));
+    }
+
+    #[test]
+    fn standard_array_scores_may_be_set_from_3_to_20() {
+        let rules = crate::model::Rules::default();
+        let ok = Abilities { str: 20, dex: 3, con: 15, int: 15, wis: 10, cha: 8 };
+        assert!(check_abilities(&ok, "standard_array", &rules, &[]).is_ok());
+        let low = Abilities { dex: 2, ..ok };
+        assert!(check_abilities(&low, "standard_array", &rules, &[]).is_err());
+        let high = Abilities { str: 21, ..ok };
+        assert!(check_abilities(&high, "standard_array", &rules, &[]).is_err());
+    }
+
+    #[test]
+    fn one_pick_per_suggestion_list() {
+        let opts: Vec<String> = vec!["Forester".into(), "Trapper".into(), "Pilgrim".into()];
+        let mut ch = Character::new("x", "X");
+        ch.backstory = "Born in a storm".into();
+        pick_suggestion(&mut ch, "backstory", &opts, &[], "Forester");
+        pick_suggestion(&mut ch, "backstory", &opts, &[], "Trapper");
+        assert_eq!(ch.backstory, "Born in a storm\nTrapper", "the new idea replaces the old; other text stays");
+        assert_eq!(picked_suggestion(&ch, "backstory", &opts).map(|s| s.as_str()), Some("Trapper"));
+        pick_suggestion(&mut ch, "backstory", &opts, &[], "Trapper");
+        assert_eq!(ch.backstory, "Born in a storm", "tapped again: cleared");
+        // the player's own text counts as this list's pick
+        ch.backstory.push_str("\nRaised by wolves");
+        pick_suggestion(&mut ch, "backstory", &opts, &["Raised by wolves"], "Pilgrim");
+        assert_eq!(ch.backstory, "Born in a storm\nPilgrim");
     }
 
     #[test]

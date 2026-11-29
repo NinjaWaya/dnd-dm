@@ -74,6 +74,15 @@ fn details(ui: &mut egui::Ui, s: &Spell) {
     }
 }
 
+/// The name and short line of a spell card, tapped: shows or hides its
+/// description. Answers offline too, when the sheet is read-only.
+fn name_tapped(ui: &mut egui::Ui, rect: egui::Rect, salt: impl std::hash::Hash) -> bool {
+    // from the card's left edge to where its buttons start
+    let rect = rect.expand2(egui::vec2(6.0, 4.0));
+    let r = ui.interact(rect, ui.id().with(salt), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    dnd_mapview::help::tapped(ui, &r)
+}
+
 /// Spell slots of this level still unspent (pact slots count at their level).
 fn slots_left(sheet: &Sheet, ch: &Character, level: u32) -> u32 {
     let i = level as usize - 1;
@@ -281,16 +290,16 @@ fn book(app: &mut PlayerApp, ui: &mut egui::Ui, s: &Sheet, lib: &Library) {
                     }
                 }
                 let room = theme::Room::new(ui, ("spell", &sp.id));
-                ui.vertical(|ui| {
+                let head = ui.vertical(|ui| {
                     room.limit(ui);
                     let name = egui::RichText::new(&sp.name).size(16.0);
-                    let r = ui.add(egui::Label::new(if ready { name.strong() } else { name.color(theme::MUTED) }).sense(egui::Sense::click()));
+                    ui.label(if ready { name.strong() } else { name.color(theme::MUTED) });
                     let e = effect(sp);
-                    let r2 = ui.add(egui::Label::new(theme::muted(if e.is_empty() { facts(sp) } else { e }).small()).sense(egui::Sense::click()));
-                    if r.clicked() || r2.clicked() {
-                        app.ui_state.spell_open = if open { String::new() } else { sp.id.clone() };
-                    }
+                    ui.add(egui::Label::new(theme::muted(if e.is_empty() { facts(sp) } else { e }).small()));
                 });
+                if name_tapped(ui, head.response.rect, ("spell_head", &sp.id)) {
+                    app.ui_state.spell_open = if open { String::new() } else { sp.id.clone() };
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if sp.level == 0 {
                         if ui.add(theme::primary("Cast")).clicked() {
@@ -413,15 +422,15 @@ fn book(app: &mut PlayerApp, ui: &mut egui::Ui, s: &Sheet, lib: &Library) {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     let room = theme::Room::new(ui, ("learn", &sp.id));
-                    ui.vertical(|ui| {
+                    let head = ui.vertical(|ui| {
                         room.limit(ui);
-                        let r = ui.add(egui::Label::new(egui::RichText::new(&sp.name).size(16.0)).sense(egui::Sense::click()));
+                        ui.label(egui::RichText::new(&sp.name).size(16.0));
                         let e = effect(sp);
-                        let r2 = ui.add(egui::Label::new(theme::muted(format!("{}{}", level_name(sp.level), if e.is_empty() { String::new() } else { format!(" · {e}") })).small()).sense(egui::Sense::click()));
-                        if r.clicked() || r2.clicked() {
-                            app.ui_state.spell_open = if open { String::new() } else { sp.id.clone() };
-                        }
+                        ui.add(egui::Label::new(theme::muted(format!("{}{}", level_name(sp.level), if e.is_empty() { String::new() } else { format!(" · {e}") })).small()));
                     });
+                    if name_tapped(ui, head.response.rect, ("learn_head", &sp.id)) {
+                        app.ui_state.spell_open = if open { String::new() } else { sp.id.clone() };
+                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.add(theme::big_button("Learn")).clicked() {
                             learn = Some(sp.id.clone());

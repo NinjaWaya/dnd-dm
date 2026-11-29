@@ -91,7 +91,7 @@ impl Paths {
                 if i > 0 {
                     let _ = std::fs::write(
                         d.join("pack.toml"),
-                        "name = \"Homebrew\"\nauthor = \"\"\ndescription = \"Your own species, classes, items, spells and creatures. Files here override the base pack.\"\n",
+                        "name = \"Homebrew\"\nauthor = \"\"\ndescription = \"Your own races, classes, items, spells and creatures. Files here override the base pack.\"\n",
                     );
                     for k in dnd_core::Kind::ALL {
                         let _ = std::fs::create_dir_all(d.join(k.folder()));

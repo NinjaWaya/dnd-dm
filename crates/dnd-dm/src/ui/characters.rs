@@ -220,7 +220,7 @@ fn build_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, st: &mut Char
         ui.add(crate::ui::theme::line_edit(&mut ch.player).desired_width(field));
         ui.end_row();
         ui.label("Alignment");
-        ui.add(crate::ui::theme::line_edit(&mut ch.alignment).desired_width(field));
+        dnd_mapview::help::alignment_combo(ui, ("alignment", &ch.id), &mut ch.alignment, field);
         if narrow {
             ui.end_row();
         }
@@ -231,7 +231,7 @@ fn build_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, st: &mut Char
             ui.label(egui::RichText::new(format!("(XP level {lvl})")).weak());
         });
         ui.end_row();
-        ui.label("Species");
+        ui.label("Race");
         ui.horizontal(|ui| {
             entry_combo(ui, "species", &mut ch.species, &lib.list(Kind::Species), "— none —", lib, Kind::Species);
         });
@@ -280,7 +280,7 @@ fn build_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, st: &mut Char
         ch.classes.push(ClassLevel { class: classes.first().map(|c| c.0.clone()).unwrap_or_default(), level: 1, ..Default::default() });
     }
 
-    heading(ui, "Ability scores (base, before species/feat bonuses)");
+    heading(ui, "Ability scores (base, before race/feat bonuses)");
     ui.horizontal_wrapped(|ui| {
         ui.label("Method");
         dnd_mapview::help::term(ui, "ability_method");
@@ -992,10 +992,12 @@ fn notes_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library) {
             for t in tables.iter().filter(|t| t.fills == key) {
                 ui.menu_button(format!("{} ideas...", t.name), |ui| {
                     ui.set_max_width(420.0);
+                    // one idea per list: another replaces it; type your own in the box below
                     for o in &t.options {
                         let on = dnd_core::builder::has_suggestion(ch, key, o);
                         if ui.selectable_label(on, o).clicked() {
-                            dnd_core::builder::toggle_suggestion(ch, key, o);
+                            dnd_core::builder::pick_suggestion(ch, key, &t.options, &[], o);
+                            ui.close_menu();
                         }
                     }
                 });

@@ -190,8 +190,13 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
             }
             ui.label(theme::muted("Their sheets open without a DM. The finished ones go to the DM by themselves when you join, before the game starts.").small());
             if app.builder_bundled {
-                ui.label(theme::muted("A new character uses the standard species, classes and backgrounds until you join a DM.").small());
+                ui.label(theme::muted("A new character uses the standard races, classes and backgrounds until you join a DM.").small());
             }
+            ui.add_space(4.0);
+            if ui.add_enabled(app.builder.is_some(), egui::Button::new("📖  Browse").min_size(egui::vec2(wide, 52.0))).clicked() {
+                crate::ui::browse::open(app);
+            }
+            ui.label(theme::muted("Read about every background, race, class, feat and spell before you choose.").small());
             ui.add_space(8.0);
 
             let games = app.games_sorted();

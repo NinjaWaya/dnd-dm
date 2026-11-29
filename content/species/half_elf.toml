@@ -4,6 +4,7 @@ size = "Medium"
 speed = 30
 darkvision = 60
 languages = ["Common", "Elvish"]
+language_choices = 1
 description = "Walking in two worlds but truly belonging to neither, half-elves combine the best qualities of their elf and human parents."
 
 [[modifiers]]

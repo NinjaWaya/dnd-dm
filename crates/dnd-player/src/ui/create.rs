@@ -105,6 +105,250 @@ pub fn draft_state(app: &mut PlayerApp, lib: Option<&Library>) -> (String, egui:
     (text, theme::MUTED)
 }
 
+/// The languages a character speaks: the ones the race and background give
+/// (locked in), then a dropdown for each one they may choose. The picks
+/// sit on the draft in order, blank until chosen.
+fn languages_section(ui: &mut egui::Ui, draft: &mut Character, all: &[String], species: Option<&dnd_core::Species>, background: Option<&dnd_core::Background>) {
+    let fixed = builder::fixed_languages(species, background);
+    let slots = builder::language_slots(species, background);
+    // one pick per slot; a pick the race or background now gives outright goes
+    draft.languages.resize(slots.len(), String::new());
+    for l in draft.languages.iter_mut() {
+        if fixed.iter().any(|(x, _)| x.eq_ignore_ascii_case(l)) {
+            l.clear();
+        }
+    }
+    if fixed.is_empty() && slots.is_empty() {
+        return;
+    }
+    theme::section_help(ui, "Languages", "languages");
+    theme::card().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        for (l, from) in &fixed {
+            ui.horizontal(|ui| {
+                ui.label(theme::accent("✓"));
+                ui.label(egui::RichText::new(l).strong());
+                ui.label(theme::muted(format!("from {from}")).small());
+            });
+        }
+        for (i, from) in slots.iter().enumerate() {
+            let cur = draft.languages[i].clone();
+            ui.add_space(4.0);
+            ui.label(theme::muted(format!("Your choice, from {from}")).small());
+            {
+                let shown = if cur.is_empty() { "Choose a language…".to_string() } else { cur.clone() };
+                egui::ComboBox::from_id_salt(("language", i)).selected_text(shown).width(ui.available_width().min(260.0)).height(420.0).show_ui(ui, |ui| {
+                    if ui.selectable_label(cur.is_empty(), "— none yet —").clicked() {
+                        draft.languages[i].clear();
+                    }
+                    for l in all {
+                        // not one they speak already, nor picked in another slot
+                        let taken = fixed.iter().any(|(x, _)| x.eq_ignore_ascii_case(l)) || draft.languages.iter().enumerate().any(|(j, x)| j != i && x == l);
+                        if !taken && ui.selectable_label(cur == *l, l).clicked() {
+                            draft.languages[i] = l.clone();
+                        }
+                    }
+                });
+            }
+        }
+    });
+    let open = draft.languages.iter().filter(|l| l.is_empty()).count();
+    if open > 0 {
+        ui.label(theme::muted(format!("{open} language(s) still to choose.")).small());
+    }
+}
+
+/// The tools a character is proficient with: the ones the race, class and
+/// background give (locked in), then a dropdown for each one to choose,
+/// listing only the tools that choice allows. Picks sit on the draft in
+/// order, blank until chosen.
+fn tools_section(ui: &mut egui::Ui, draft: &mut Character, rules: &dnd_core::Rules, species: Option<&dnd_core::Species>, class: Option<&dnd_core::Class>, background: Option<&dnd_core::Background>) {
+    let (fixed, slots) = builder::tool_grants(rules, species, class, background);
+    draft.tool_proficiencies.resize(slots.len(), String::new());
+    // a pick that no longer fits its slot (another race, class or background) goes
+    for (p, slot) in draft.tool_proficiencies.iter_mut().zip(&slots) {
+        if !p.is_empty() && (!slot.options.contains(p) || fixed.iter().any(|(x, _)| x.eq_ignore_ascii_case(p))) {
+            p.clear();
+        }
+    }
+    if fixed.is_empty() && slots.is_empty() {
+        return;
+    }
+    theme::section_help(ui, "Tools", "tools");
+    theme::card().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        for (t, from) in &fixed {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(theme::accent("✓"));
+                ui.label(egui::RichText::new(t).strong());
+                ui.label(theme::muted(format!("from {from}")).small());
+            });
+        }
+        for (i, slot) in slots.iter().enumerate() {
+            let cur = draft.tool_proficiencies[i].clone();
+            ui.add_space(4.0);
+            ui.add(egui::Label::new(theme::muted(format!("Your choice of {}, from {}", slot.label, slot.from)).small()).wrap());
+            let shown = if cur.is_empty() { "Choose a tool…".to_string() } else { cur.clone() };
+            egui::ComboBox::from_id_salt(("tool", i)).selected_text(shown).width(ui.available_width().min(260.0)).height(420.0).show_ui(ui, |ui| {
+                if ui.selectable_label(cur.is_empty(), "— none yet —").clicked() {
+                    draft.tool_proficiencies[i].clear();
+                }
+                for t in &slot.options {
+                    let taken = fixed.iter().any(|(x, _)| x.eq_ignore_ascii_case(t)) || draft.tool_proficiencies.iter().enumerate().any(|(j, x)| j != i && x == t);
+                    if !taken && ui.selectable_label(cur == *t, t).clicked() {
+                        draft.tool_proficiencies[i] = t.clone();
+                    }
+                }
+            });
+        }
+    });
+    let open = draft.tool_proficiencies.iter().filter(|t| t.is_empty()).count();
+    if open > 0 {
+        ui.label(theme::muted(format!("{open} tool(s) still to choose.")).small());
+    }
+}
+
+/// Hit points for every level after the first: the average unless the
+/// player enters a number (1 to the die) or rolls (never under the average).
+/// Kept on the draft's class as one hit die result per level.
+fn hit_points_section(ui: &mut egui::Ui, draft: &mut Character, die: u32, level: u32, total: i32, con: i32) {
+    let Some(cl) = draft.classes.first_mut() else { return };
+    let avg = builder::hit_die_average(die);
+    // one entry per level; 0 = not set (the average)
+    cl.hp_rolls.resize(level as usize, 0);
+    cl.hp_rolls[0] = die;
+    theme::section_help(ui, "Hit points", "hit_points");
+    ui.label(theme::muted(format!("Level 1 gives the whole d{die}. For each level after, take the average ({avg}), pick the number you rolled at the table, or roll here (a roll is never less than {avg}). Your Constitution ({}) is added to each.", super::bonus(con))).small());
+    ui.horizontal_wrapped(|ui| {
+        if ui.button("🎲 Roll all").clicked() {
+            let mut rng = dnd_core::Rng::from_time();
+            for r in cl.hp_rolls.iter_mut().skip(1) {
+                *r = builder::roll_level_hit_points(die, &mut rng);
+            }
+        }
+        if ui.button("Use average").clicked() {
+            for r in cl.hp_rolls.iter_mut().skip(1) {
+                *r = 0;
+            }
+        }
+    });
+    for lvl in 1..level as usize {
+        let cur = cl.hp_rolls[lvl];
+        theme::card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(format!("Level {}", lvl + 1)).strong().size(16.0));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let gain = (if cur == 0 { avg } else { cur } as i32 + con).max(1);
+                    ui.label(theme::accent(format!("+{gain} HP")).strong());
+                    if ui.button("🎲").on_hover_text(format!("Roll a d{die} (at least {avg})")).clicked() {
+                        cl.hp_rolls[lvl] = builder::roll_level_hit_points(die, &mut dnd_core::Rng::from_time());
+                    }
+                    let shown = if cur == 0 { format!("{avg} (average)") } else { cur.to_string() };
+                    egui::ComboBox::from_id_salt(("hp_level", lvl)).selected_text(shown).width(110.0).height(420.0).show_ui(ui, |ui| {
+                        if ui.selectable_label(cur == 0, format!("{avg} (average)")).clicked() {
+                            cl.hp_rolls[lvl] = 0;
+                        }
+                        for v in 1..=die {
+                            if ui.selectable_label(cur == v, v.to_string()).clicked() {
+                                cl.hp_rolls[lvl] = v;
+                            }
+                        }
+                    });
+                });
+            });
+        });
+    }
+    ui.label(theme::accent(format!("Hit points at level {level}: {total}")).strong());
+}
+
+/// Where the player's own text for a suggestion list is kept on the draft
+/// (only on this device: the upload carries the text in its field).
+fn own_key(t: &dnd_core::SuggestionTable) -> String {
+    format!("_suggest:{}:{}", t.fills, t.name)
+}
+
+/// One suggestion list: a single pick from its ideas, a roll, or the
+/// player's own text, written into the field the list fills.
+fn suggestion_card(ui: &mut egui::Ui, draft: &mut Character, t: &dnd_core::SuggestionTable) {
+    let key = own_key(t);
+    let own: Option<String> = draft.custom.get(&key).cloned();
+    let own_text = own.clone().unwrap_or_default();
+    let picked = builder::picked_suggestion(draft, &t.fills, &t.options).cloned();
+    // choosing an idea (or nothing): the player's own text goes
+    let choose = |draft: &mut Character, line: &str| {
+        builder::pick_suggestion(draft, &t.fills, &t.options, &[own_text.as_str()], line);
+        draft.custom.remove(&key);
+    };
+    theme::card().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            let room = theme::Room::new(ui, ("suggest", &t.name));
+            ui.vertical(|ui| {
+                room.limit(ui);
+                ui.label(theme::accent(&t.name).strong());
+                let target = builder::suggestion_field_label(&t.fills);
+                if !target.is_empty() {
+                    ui.label(theme::muted(format!("goes in {target} · pick one")).small());
+                }
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.button("🎲 Roll").clicked() && !t.options.is_empty() {
+                    let others: Vec<&String> = t.options.iter().filter(|o| Some(*o) != picked.as_ref()).collect();
+                    if !others.is_empty() {
+                        let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos() as usize).unwrap_or(0);
+                        let line = others[n % others.len()].clone();
+                        choose(draft, &line);
+                    }
+                }
+            });
+        });
+        for (n, o) in t.options.iter().enumerate() {
+            let on = own.is_none() && picked.as_ref() == Some(o);
+            let text = egui::RichText::new(format!("{}. {o}", n + 1)).size(14.0);
+            if theme::chip(ui, on, text).clicked() {
+                // replaces the other idea, or their own text; tapped again, clears it
+                choose(draft, if on { "" } else { o });
+            }
+        }
+        // their own text, in place of the ideas
+        if theme::chip(ui, own.is_some(), egui::RichText::new("✏  Write your own").size(14.0)).clicked() {
+            if own.is_some() {
+                choose(draft, "");
+            } else {
+                choose(draft, "");
+                draft.custom.insert(key.clone(), String::new());
+            }
+        }
+        if own.is_some() {
+            let mut text = own_text.clone();
+            let hint = format!("Your own {}", t.name.to_lowercase());
+            if ui.add(crate::theme::line_edit(&mut text).hint_text(hint).char_limit(200).desired_width(f32::INFINITY)).changed() {
+                set_own_line(draft, &t.fills, &own_text, &text);
+                draft.custom.insert(key.clone(), text);
+            }
+        }
+    });
+}
+
+/// Swap the player's old text for their new text in the field, leaving the
+/// rest of it alone.
+fn set_own_line(draft: &mut Character, fills: &str, old: &str, new: &str) {
+    let Some(field) = builder::suggestion_field(draft, fills) else { return };
+    let (old, new) = (old.trim(), new.trim());
+    let mut lines: Vec<&str> = field.lines().collect();
+    match lines.iter().position(|l| !old.is_empty() && l.trim() == old) {
+        Some(i) if new.is_empty() => {
+            lines.remove(i);
+        }
+        Some(i) => lines[i] = new,
+        None if !new.is_empty() => lines.push(new),
+        None => {}
+    }
+    let joined = lines.join("\n");
+    *field = joined;
+}
+
 fn set_gear_choices(draft: &mut Character, v: &[usize]) {
     if v.iter().all(|c| *c == 0) {
         draft.custom.remove(GEAR_KEY);
@@ -159,7 +403,7 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
                 app.builder = o;
                 app.builder_lib = l;
                 ui.add_space(30.0);
-                ui.label(theme::muted("Connect to the DM once so this device can download the species, classes and backgrounds of the campaign. After that you can build characters anywhere."));
+                ui.label(theme::muted("Connect to the DM once so this device can download the races, classes and backgrounds of the campaign. After that you can build characters anywhere."));
             }
         }
     });
@@ -228,7 +472,7 @@ fn form(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, lib: &Lib
     let replacing = app.seat.as_ref().filter(|s| s.made_character).map(|s| s.character_name.clone());
 
     // ------------------------------------------------------------ species
-    theme::section(ui, "Species");
+    theme::section(ui, "Race");
     let list: Vec<(String, String)> = opts.species.iter().map(|s| (s.id.clone(), s.name.clone())).collect();
     chips(ui, &mut app.draft.species, &list);
     if let Some(s) = opts.species.iter().find(|s| s.id == app.draft.species) {
@@ -380,41 +624,19 @@ fn form(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, lib: &Lib
         // suggested characteristics: tap an idea to put it on your character
         if !b.suggestions.is_empty() {
             theme::section_help(ui, "Suggested characteristics", "suggested_characteristics");
-            ui.label(theme::muted("Tap an idea to add it to your character (tap again to remove it), or roll the dice for a random one. You can edit the text afterwards under About.").small());
+            ui.label(theme::muted("Pick one idea from each list (tap it again to clear it), roll the dice for a random one, or write your own. You can edit the text afterwards under About.").small());
             for t in &b.suggestions {
-                theme::card().show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
-                        let room = theme::Room::new(ui, ("suggest", &t.name));
-                        ui.vertical(|ui| {
-                            room.limit(ui);
-                            ui.label(theme::accent(&t.name).strong());
-                            let target = builder::suggestion_field_label(&t.fills);
-                            if !target.is_empty() {
-                                ui.label(theme::muted(format!("goes in {target}{}", if t.pick > 1 { format!(" · pick {}", t.pick) } else { String::new() })).small());
-                            }
-                        });
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button("🎲 Roll").clicked() && !t.options.is_empty() {
-                                let free: Vec<&String> = t.options.iter().filter(|o| !builder::has_suggestion(&app.draft, &t.fills, o)).collect();
-                                if !free.is_empty() {
-                                    let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos() as usize).unwrap_or(0);
-                                    builder::toggle_suggestion(&mut app.draft, &t.fills, free[n % free.len()]);
-                                }
-                            }
-                        });
-                    });
-                    for (n, o) in t.options.iter().enumerate() {
-                        let on = builder::has_suggestion(&app.draft, &t.fills, o);
-                        let text = egui::RichText::new(format!("{}. {o}", n + 1)).size(14.0);
-                        if theme::chip(ui, on, text).clicked() {
-                            builder::toggle_suggestion(&mut app.draft, &t.fills, o);
-                        }
-                    }
-                });
+                suggestion_card(ui, &mut app.draft, t);
             }
         }
     }
+
+    // ------------------------------------------------------------ languages
+    let species = opts.species.iter().find(|s| s.id == app.draft.species);
+    languages_section(ui, &mut app.draft, &opts.rules.languages, species, background);
+
+    // ------------------------------------------------------------ tools
+    tools_section(ui, &mut app.draft, &opts.rules, species, class, background);
 
     // ------------------------------------------------------------ choices
     // features that offer a pick: Fighting Style, Metamagic, Draconic Ancestry...
@@ -504,8 +726,7 @@ fn form(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, lib: &Lib
     let mut pool: Option<Vec<i32>> = None;
     match method.as_str() {
         "standard_array" => {
-            ui.label(theme::muted("Give each number to one ability. Picking a number swaps it with wherever it was.").small());
-            pool = Some(opts.rules.standard_array.clone());
+            ui.label(theme::muted(format!("Starts from {}. Set each score anywhere from {} to {}.", opts.rules.standard_array.iter().map(|v| v.to_string()).collect::<Vec<_>>().join(", "), builder::SCORE_MIN, builder::SCORE_MAX)).small());
         }
         "point_buy" => {
             let scores: Vec<i32> = app.draft.base_abilities.iter().map(|(_, v)| v).collect();
@@ -548,9 +769,17 @@ fn form(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, lib: &Lib
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let total = sheet.abilities.get(k).unwrap_or(cur);
                     let modifier = sheet.ability_mods.get(*k).copied().unwrap_or(0);
-                    ui.label(theme::accent(format!("{total} ({})", super::bonus(modifier))).strong().size(16.0)).on_hover_text("with species bonuses and improvements");
+                    ui.label(theme::accent(format!("{total} ({})", super::bonus(modifier))).strong().size(16.0)).on_hover_text("with race bonuses and improvements");
                     ui.label(theme::muted("="));
-                    if let Some(pool) = &pool {
+                    if method == "standard_array" {
+                        egui::ComboBox::from_id_salt(("abil", k)).selected_text(cur.to_string()).width(64.0).height(420.0).show_ui(ui, |ui| {
+                            for v in builder::SCORE_MIN..=builder::SCORE_MAX {
+                                if ui.selectable_label(v == cur, v.to_string()).clicked() {
+                                    app.draft.base_abilities.set(k, v);
+                                }
+                            }
+                        });
+                    } else if let Some(pool) = &pool {
                         egui::ComboBox::from_id_salt(("abil", k)).selected_text(cur.to_string()).width(64.0).show_ui(ui, |ui| {
                             for (i, v) in pool.iter().enumerate() {
                                 if theme::chip(ui, *v == cur, v.to_string()).clicked() && *v != cur {
@@ -775,12 +1004,28 @@ fn form(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, lib: &Lib
     }
     open.extend(spells_open.iter().map(|s| format!("spells: {s}")));
     open.extend(choices_open.iter().cloned());
+    let languages_short = app.draft.languages.iter().filter(|l| l.trim().is_empty()).count();
+    if languages_short > 0 {
+        open.push(format!("{languages_short} language(s)"));
+    }
+    let tools_short = app.draft.tool_proficiencies.iter().filter(|t| t.trim().is_empty()).count();
+    if tools_short > 0 {
+        open.push(format!("{tools_short} tool(s)"));
+    }
     set_open_picks(&mut app.draft, &open);
+
+    // ------------------------------------------------------------ hit points
+    if let (Some(c), true) = (class, level > 1) {
+        hit_points_section(ui, &mut app.draft, c.hit_die, level, sheet.hp_max, sheet.ability_mods.get("con").copied().unwrap_or(0));
+    }
 
     // ------------------------------------------------------------ story
     theme::section(ui, "About (optional)");
-    ui.label(theme::muted("Alignment"));
-    ui.add(crate::theme::line_edit(&mut app.draft.alignment).hint_text("e.g. chaotic good").char_limit(40).desired_width(f32::INFINITY));
+    ui.horizontal(|ui| {
+        ui.label(theme::muted("Alignment"));
+        dnd_mapview::help::term(ui, "alignment");
+    });
+    dnd_mapview::help::alignment_combo(ui, "draft_alignment", &mut app.draft.alignment, ui.available_width().min(260.0));
     ui.add_space(4.0);
     text_area(ui, "Appearance", "What do people see?", &mut app.draft.appearance);
     text_area(ui, "Personality", "How do you act? (ideas under Suggested characteristics)", &mut app.draft.personality);
@@ -808,7 +1053,7 @@ fn form(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, lib: &Lib
         problems.push("Give your character a name".into());
     }
     if !opts.species.iter().any(|s| s.id == app.draft.species) {
-        problems.push("Pick a species".into());
+        problems.push("Pick a race".into());
     }
     if class.is_none() {
         problems.push("Pick a class".into());
@@ -911,4 +1156,66 @@ fn form(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, lib: &Lib
         deal(&mut app.draft, &opts.rules.standard_array);
     }
     ui.add_space(20.0);
+}
+
+#[cfg(all(test, not(target_os = "android")))]
+mod suggestion_tests {
+    use super::*;
+
+    fn table() -> dnd_core::SuggestionTable {
+        dnd_core::SuggestionTable { name: "Origin".into(), fills: "backstory".into(), pick: 2, options: vec!["Forester".into(), "Trapper".into()] }
+    }
+
+    /// Draw the card; the labels and places of what it shows.
+    fn draw(ctx: &egui::Context, draft: &mut Character, events: Vec<egui::Event>) -> Vec<(String, egui::Pos2)> {
+        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(420.0, 900.0))), events, ..Default::default() };
+        let t = table();
+        let out = ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| suggestion_card(ui, draft, &t));
+        });
+        let mut found = Vec::new();
+        if let Some(update) = out.platform_output.accesskit_update {
+            for (_, node) in update.nodes {
+                if let (Some(label), Some(b)) = (node.label(), node.bounds()) {
+                    let ppp = ctx.pixels_per_point();
+                    found.push((label.to_string(), egui::pos2(((b.x0 + b.x1) / 2.0) as f32 / ppp, ((b.y0 + b.y1) / 2.0) as f32 / ppp)));
+                }
+            }
+        }
+        found
+    }
+
+    fn tap(ctx: &egui::Context, draft: &mut Character, label: &str) {
+        let shown = draw(ctx, draft, vec![]);
+        let p = shown.iter().find(|(l, _)| l.contains(label)).unwrap_or_else(|| panic!("no '{label}' in {shown:?}")).1;
+        let button = |pressed| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        draw(ctx, draft, vec![egui::Event::PointerMoved(p), button(true)]);
+        draw(ctx, draft, vec![button(false)]);
+        draw(ctx, draft, vec![egui::Event::PointerGone]);
+    }
+
+    #[test]
+    fn origin_takes_one_idea_or_the_players_own() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut draft = Character::default();
+        draft.backstory = "Born in a storm".into();
+        tap(&ctx, &mut draft, "Forester");
+        tap(&ctx, &mut draft, "Trapper");
+        assert_eq!(draft.backstory, "Born in a storm\nTrapper", "even with pick = 2 in the file, one idea at a time");
+        tap(&ctx, &mut draft, "Write your own");
+        assert_eq!(draft.backstory, "Born in a storm", "writing your own clears the idea");
+        // type into the box that opened
+        let shown = draw(&ctx, &mut draft, vec![]);
+        // the box sits just under the "Write your own" button
+        let p = shown.iter().find(|(l, _)| l.contains("Write your own")).map(|x| egui::pos2(200.0, x.1.y + 46.0));
+        let p = p.unwrap_or_else(|| panic!("no text box in {shown:?}"));
+        let button = |pressed| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        draw(&ctx, &mut draft, vec![egui::Event::PointerMoved(p), button(true)]);
+        draw(&ctx, &mut draft, vec![button(false)]);
+        draw(&ctx, &mut draft, vec![egui::Event::Text("Raised by wolves".into())]);
+        assert_eq!(draft.backstory, "Born in a storm\nRaised by wolves");
+        tap(&ctx, &mut draft, "Forester");
+        assert_eq!(draft.backstory, "Born in a storm\nForester", "an idea replaces their own text");
+    }
 }

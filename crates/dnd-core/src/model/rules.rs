@@ -47,6 +47,12 @@ pub struct Rules {
     pub point_buy: PointBuy,
     #[serde(default = "default_standard_array")]
     pub standard_array: Vec<i32>,
+    /// Languages a player may choose when something lets them pick one.
+    #[serde(default = "default_languages")]
+    pub languages: Vec<String>,
+    /// Tools a player may choose, each with its group ("artisan", "gaming", "instrument", "other").
+    #[serde(default = "default_tools")]
+    pub tools: Vec<Tool>,
     #[serde(default)]
     pub distance_rule: DistanceRule,
     #[serde(default = "five")]
@@ -83,6 +89,8 @@ impl Default for Rules {
             xp_thresholds: default_xp(),
             point_buy: default_point_buy(),
             standard_array: default_standard_array(),
+            languages: default_languages(),
+            tools: default_tools(),
             distance_rule: DistanceRule::Chebyshev,
             feet_per_square: 5,
             hp_mode: "fixed".into(),
@@ -236,4 +244,35 @@ fn default_damage_types() -> Vec<String> {
     .iter()
     .map(|s| s.to_string())
     .collect()
+}
+
+/// The languages of the SRD: the standard ones, then the exotic ones.
+pub fn default_languages() -> Vec<String> {
+    ["Common", "Dwarvish", "Elvish", "Giant", "Gnomish", "Goblin", "Halfling", "Orc", "Abyssal", "Celestial", "Draconic", "Deep Speech", "Infernal", "Primordial", "Sylvan", "Undercommon"].iter().map(|s| s.to_string()).collect()
+}
+
+/// One tool a character can be proficient with, and its group.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct Tool {
+    pub name: String,
+    /// "artisan", "gaming", "instrument" or "other".
+    #[serde(default)]
+    pub group: String,
+}
+
+/// The tools of the SRD.
+pub fn default_tools() -> Vec<Tool> {
+    let groups: [(&str, &[&str]); 4] = [
+        (
+            "artisan",
+            &[
+                "Alchemist's supplies", "Brewer's supplies", "Calligrapher's supplies", "Carpenter's tools", "Cartographer's tools", "Cobbler's tools", "Cook's utensils", "Glassblower's tools", "Jeweler's tools",
+                "Leatherworker's tools", "Mason's tools", "Painter's supplies", "Potter's tools", "Smith's tools", "Tinker's tools", "Weaver's tools", "Woodcarver's tools",
+            ],
+        ),
+        ("gaming", &["Dice set", "Dragonchess set", "Playing card set", "Three-Dragon Ante set"]),
+        ("instrument", &["Bagpipes", "Drum", "Dulcimer", "Flute", "Lute", "Lyre", "Horn", "Pan flute", "Shawm", "Viol"]),
+        ("other", &["Disguise kit", "Forgery kit", "Herbalism kit", "Navigator's tools", "Poisoner's kit", "Thieves' tools", "Vehicles (land)", "Vehicles (water)"]),
+    ];
+    groups.iter().flat_map(|(g, names)| names.iter().map(move |n| Tool { name: n.to_string(), group: g.to_string() })).collect()
 }

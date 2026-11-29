@@ -16,6 +16,8 @@ pub enum Screen {
     /// The characters being built on this device.
     Characters,
     Pick,
+    /// Reading about backgrounds, races, classes, feats and spells.
+    Browse,
     Create,
     Sheet,
 }
@@ -54,7 +56,7 @@ impl Tab {
 
     pub fn label(self) -> &'static str {
         match self {
-            Tab::Stats => "Stats",
+            Tab::Stats => "Character Sheet",
             Tab::Combat => "Combat",
             Tab::Spells => "Spells",
             Tab::Items => "Items",
@@ -146,6 +148,17 @@ pub struct PlayerApp {
     /// The app has just started: stay on the main page until the player joins
     /// a game or opens a character themselves.
     pub stay_home: bool,
+    /// Browse: the list being read (None: the page of buttons), its search,
+    /// the entries opened and the class the spell list is narrowed to.
+    pub browse_topic: Option<crate::ui::browse::Topic>,
+    pub browse_search: String,
+    pub browse_open: std::collections::BTreeSet<String>,
+    pub browse_class: String,
+    /// Spell level the Browse spell list is narrowed to (None: all levels).
+    pub browse_level: Option<u32>,
+    /// Development aid: `DND_PLAYER_BROWSE="class:wizard"` opens Browse on
+    /// that list with that entry open ("" for the page of buttons).
+    pub dev_browse: Option<String>,
     /// The main page's sidebar is open (name, scan, address) rather than a strip.
     pub side_open: bool,
     pub rng: Rng,
@@ -166,7 +179,7 @@ pub struct PlayerApp {
     pub forget_armed: Option<(String, String)>,
     /// Tab to open on once the sheet is there (development aid).
     pub start_tab: Option<Tab>,
-    /// Development aid: `DND_PLAYER_CREATE="species,class,background"`
+    /// Development aid: `DND_PLAYER_CREATE="species,class,background[,level]"`
     /// opens the builder with those picks (for screenshots).
     pub dev_create: Option<String>,
 }
@@ -258,6 +271,11 @@ impl PlayerApp {
             homebrew_checked: Instant::now(),
             delete_armed: None,
             browsing: false,
+            browse_topic: None,
+            browse_search: String::new(),
+            browse_open: Default::default(),
+            browse_class: String::new(),
+            browse_level: None,
             stay_home: false,
             side_open: std::env::var("DND_PLAYER_SIDE").is_ok(),
             store,
@@ -292,7 +310,8 @@ impl PlayerApp {
             pointer_gone_pending: false,
             forget_armed: None,
             dev_create: std::env::var("DND_PLAYER_CREATE").ok(),
-            start_tab: std::env::var("DND_PLAYER_TAB").ok().and_then(|t| Tab::ALL.into_iter().find(|x| x.label().eq_ignore_ascii_case(&t))),
+            dev_browse: std::env::var("DND_PLAYER_BROWSE").ok(),
+            start_tab: std::env::var("DND_PLAYER_TAB").ok().and_then(|t| Tab::ALL.into_iter().find(|x| x.label().eq_ignore_ascii_case(&t) || (*x == Tab::Stats && t.eq_ignore_ascii_case("stats")))),
         };
         // the list a DM sent last time, or else the standard content packed into the app
         match app.store.load_builder() {
@@ -333,16 +352,17 @@ impl PlayerApp {
         // the app opens on the main page (a development start on a given tab goes to the sheet)
         if app.start_tab.is_some() && app.sheet.is_some() {
             app.screen = Screen::Sheet;
-        } else {
+        } else if app.start_tab.is_none() {
             app.stay_home = true;
         }
+        // (with a start tab and no copy yet, the sheet opens when the DM answers)
         app
     }
 
     /// On the main page or the list of characters reached from it: screens the
     /// app does not leave by itself.
     pub fn at_home(&self) -> bool {
-        matches!(self.screen, Screen::Connect | Screen::Characters)
+        matches!(self.screen, Screen::Connect | Screen::Characters | Screen::Browse)
     }
 
     pub fn set_status(&mut self, text: impl Into<String>, error: bool) {
@@ -1545,8 +1565,13 @@ impl eframe::App for PlayerApp {
                 let p: Vec<&str> = v.split(',').map(|s| s.trim()).collect();
                 self.draft.name = "New hero".into();
                 self.draft.species = p.first().map(|s| s.to_string()).unwrap_or_default();
-                self.draft.classes = vec![dnd_core::ClassLevel { class: p.get(1).map(|s| s.to_string()).unwrap_or_default(), level: self.start_level(), ..Default::default() }];
+                self.draft.classes = vec![dnd_core::ClassLevel { class: p.get(1).map(|s| s.to_string()).unwrap_or_default(), level: p.get(3).and_then(|l| l.parse().ok()).unwrap_or(self.start_level()), ..Default::default() }];
                 self.draft.background = p.get(2).map(|s| s.to_string()).unwrap_or_default();
+            }
+        }
+        if self.builder.is_some() {
+            if let Some(v) = self.dev_browse.take() {
+                ui::browse::open_at(self, &v);
             }
         }
         if self.screen == Screen::Sheet && self.sheet.is_some() && (self.online || self.config.server_url.is_empty() || self.status_error) {
@@ -1559,6 +1584,7 @@ impl eframe::App for PlayerApp {
             Screen::Connect => ui::connect::show(self, ctx),
             Screen::Characters => ui::shelf::page(self, ctx),
             Screen::Pick => ui::pick::show(self, ctx),
+            Screen::Browse => ui::browse::show(self, ctx),
             Screen::Create => ui::create::show(self, ctx),
             Screen::Sheet => ui::sheet::show(self, ctx),
         }

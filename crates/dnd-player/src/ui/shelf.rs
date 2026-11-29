@@ -112,7 +112,7 @@ pub fn page(app: &mut PlayerApp, ctx: &egui::Context) {
 /// Homebrew content on this device: import, what is there, what could not be read.
 pub fn homebrew(app: &mut PlayerApp, ui: &mut egui::Ui) {
     theme::section(ui, "Homebrew");
-    ui.label(theme::muted("Your own species, classes, backgrounds, feats, spells and items: .toml files in the DM app's format. They are added to the character builder on this device, no DM needed."));
+    ui.label(theme::muted("Your own races, classes, backgrounds, feats, spells and items: .toml files in the DM app's format. They are added to the character builder on this device, no DM needed."));
     let wide = ui.available_width();
     if ui.add(egui::Button::new("Import homebrew files").min_size(egui::vec2(wide, 52.0))).clicked() {
         app.ask_for_homebrew();

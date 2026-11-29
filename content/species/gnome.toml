@@ -4,6 +4,7 @@ size = "Small"
 speed = 25
 darkvision = 60
 languages = ["Common", "Gnomish"]
+tool_proficiencies = ["tinker's tools"]
 description = "Energetic, curious inventors and tinkers. Rock gnomes have a natural knack for invention and hardiness beyond other gnomes."
 
 [[modifiers]]
