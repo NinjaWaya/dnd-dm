@@ -1,6 +1,6 @@
 # Adventuring gear, equipment packs, clothes, spellcasting foci, containers,
-# alchemical supplies and poisons. Prices and weights from the DM's
-# "Ultimate 5e" workbook (version 0.1 of this app); descriptions written fresh.
+# alchemical supplies and poisons, all from the SRD equipment tables;
+# descriptions written fresh. Gear from other books goes in homebrew/.
 
 # ------------------------------------------------------------ equipment packs
 
@@ -759,23 +759,3 @@ kind = "consumable"
 cost = "1200 gp"
 hidden = true
 description = "Harvested from a dead or helpless wyvern. DC 15 Constitution save: 7d6 poison damage on a failure, half on a success."
-
-# ------------------------------------------------------------ from the workbook's weapon and armor tables
-
-[[items]]
-id = "double_bladed_scimitar"
-name = "Double-bladed scimitar"
-kind = "weapon"
-cost = "100 gp"
-weight = 6.0
-description = "Special: when you attack with it as part of the Attack action, you can use a bonus action to attack with the other blade (1d4 slashing)."
-weapon = { damage = "2d4", damage_type = "slashing", category = "martial", kind = "melee", properties = ["two_handed", "special"] }
-
-[[items]]
-id = "spiked_armor"
-name = "Spiked armor"
-kind = "armor"
-cost = "75 gp"
-weight = 45.0
-description = "Rough armor of thick leather covered in spikes."
-armor = { base_ac = 14, category = "medium", dex_cap = 2, stealth_disadvantage = true }

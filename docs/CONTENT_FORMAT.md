@@ -170,7 +170,7 @@ count = 2
 from = ["acrobatics", "athletics"]        # empty = any
 [spellcasting]                            # optional; may also sit on a subclass
 ability = "int"
-progression = "full"                      # full | half | half_up (artificer) | third | pact
+progression = "full"                      # full | half | half_up (half caster from 1st level) | third | pact
 prepared = "max(1, int_mod + class.wizard.level)"
 cantrips_known = [3,3,3,4,…]              # by class level
 spells_known = [ … ]                      # for "known" casters
@@ -178,6 +178,7 @@ spellbook_start = 6                       # spellbook casters: spells at level 1
 spellbook_per_level = 2                   # …and how many more each level
 ritual_casting = true
 spell_lists = ["wizard"]                  # extra class lists to draw from
+list = ["mending", "fly"]                 # spells on this class's own list (see below)
 [[features]] …
 ```
 
@@ -187,6 +188,13 @@ multiclass caster-level maths.
 Which spells a player may choose follows from these: with `spells_known` the
 character knows that many; with `spellbook_start` it has a book of that size;
 with neither (cleric) it prepares straight from the whole class list.
+
+**A class's own list.** A spell is on a class's list when its `classes`
+names the class. A class from another pack can instead name its spells in
+`[spellcasting] list`: after each pack loads, the class is added to those
+spells' `classes`, so a homebrew class brings its whole list without
+copying or changing the base pack's spells. A list entry that names no
+known spell shows up as a content warning.
 
 ## Subclasses
 
@@ -200,17 +208,17 @@ class = "fighter"
 ## Backgrounds
 
 ```toml
-id = "soldier"
-name = "Soldier"
-skill_proficiencies = ["athletics", "intimidation"]
-tool_proficiencies = ["gaming set"]
-languages = ["Dwarvish"]
-language_choices = 1
+id = "acolyte"
+name = "Acolyte"
+skill_proficiencies = ["insight", "religion"]
+tool_proficiencies = []      # e.g. ["gaming set"]
+languages = []               # fixed languages, e.g. ["Dwarvish"]
+language_choices = 2
 starting_equipment = ["…"]
 [feature]
-name = "Military Rank"
+name = "Shelter of the Faithful"
 description = "…"
-[[variants]]                 # optional other versions (spy, gladiator, knight…)
+[[variants]]                 # optional other versions of the background
 name = "…"
 description = "…"
 [[suggestions]]              # suggested characteristics, shown in both apps
@@ -262,8 +270,8 @@ against the weapon's `category`, the item `id`, the item name, or a
 ## Feats
 
 ```toml
-id = "tough"
-name = "Tough"
+id = "skilled"
+name = "Skilled"
 prerequisite = ""          # shown to people, e.g. "5th level, Pact of the Blade"
 requires = ""              # checked by the app, e.g. "class.warlock.level >= 5 && feat.pact_blade"
 description = "…"
@@ -385,7 +393,7 @@ id = "bruenor"
 name = "Bruenor"
 player = "Bob"
 species = "dwarf"
-background = "soldier"
+background = "acolyte"
 classes = [{ class = "fighter", subclass = "champion", level = 4 }]
 base_abilities = { str = 16, dex = 12, con = 14, int = 8, wis = 10, cha = 10 }
 skill_proficiencies = ["perception", "survival"]

@@ -153,6 +153,9 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
             }
             ui.add_space(24.0);
             ui.label(theme::muted("Both devices must be on the same Wi-Fi. If the scan finds nothing, the DM's computer may be blocking it: allow dnd-dm through the firewall (TCP port 8420).").small());
+            // the built-in character builder carries SRD material, so its attribution is on this screen too
+            ui.add_space(16.0);
+            ui.label(theme::muted(dnd_core::SRD_ATTRIBUTION).small());
         });
     });
 }

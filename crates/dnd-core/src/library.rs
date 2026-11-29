@@ -96,7 +96,37 @@ impl Library {
         }
         self.walk(dir, None)?;
         self.packs.push(info);
+        self.link_class_lists();
         Ok(())
+    }
+
+    /// Put every class (or subclass) with a `[spellcasting] list` on the
+    /// `classes` of the spells it names, so the rest of the code only ever
+    /// looks at `spell.classes`. Runs after each pack, so a later pack's
+    /// class can list an earlier pack's spells and a spell replaced by a
+    /// later pack is linked again. Safe to run more than once.
+    pub fn link_class_lists(&mut self) {
+        let lists: Vec<(String, Vec<String>)> = self
+            .classes
+            .values()
+            .map(|c| (c.id.clone(), c.spellcasting.as_ref()))
+            .chain(self.subclasses.values().map(|s| (s.id.clone(), s.spellcasting.as_ref())))
+            .filter_map(|(id, sc)| sc.filter(|sc| !sc.list.is_empty()).map(|sc| (id, sc.list.clone())))
+            .collect();
+        for (owner, ids) in lists {
+            for id in ids {
+                match self.spells.get_mut(&id) {
+                    Some(s) if !s.classes.contains(&owner) => s.classes.push(owner.clone()),
+                    Some(_) => {}
+                    None => {
+                        let w = format!("{owner}: spell list names unknown spell {id}");
+                        if !self.warnings.contains(&w) {
+                            self.warnings.push(w);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     fn walk(&mut self, dir: &Path, kind: Option<Kind>) -> Result<()> {
@@ -257,6 +287,7 @@ impl Library {
         let path = folder.join(format!("{}.toml", entry.id()));
         std::fs::write(&path, entry_to_toml(entry)?)?;
         self.insert(entry.clone(), Some(path.clone()));
+        self.link_class_lists();
         Ok(path)
     }
 }

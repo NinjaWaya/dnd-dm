@@ -1,7 +1,7 @@
 <h1 align="center">dnd-dm</h1>
 
 <p align="center">
-  <b>A Dungeon Master's toolkit for D&amp;D 5e and homebrew, written in Rust.</b><br>
+  <b>A Dungeon Master's toolkit for fifth edition games (5E compatible) and homebrew, written in Rust.</b><br>
   Run the game from your PC. Your players follow along on their phones.
 </p>
 
@@ -40,7 +40,8 @@ phone, and still read their sheet when the DM's server is off.
 
 **Everything is plain text.** Species, classes, spells, creatures, characters
 and whole campaigns are readable TOML files you can edit, share and keep in
-git. The complete SRD ships in the box.
+git. The SRD's classes, races and spells ship in the box; anything else you
+add as your own homebrew.
 
 ## Screenshots
 
@@ -166,15 +167,22 @@ screenshot switches (see [docs/DEVELOPING.md](docs/DEVELOPING.md)).
   comes back to life by itself when the server answers.
 
 **Content you own**
-- `content/` ships the whole SRD: all 12 classes (levels 1 to 20) plus the
-  Artificer, with 16 subclasses and every class choice (fighting styles,
-  invocations, metamagic, infusions and more), 17 races and subraces, 335
-  spells with class lists, 132 feats and class options, 25 creatures, the
-  full weapon and armor tables, adventuring gear, packs, poisons and 11
-  backgrounds with suggested personality traits, ideals, bonds and flaws.
+- `content/` holds SRD material only: the 12 classes (levels 1 to 20), each
+  with its SRD subclass and every class choice (fighting styles,
+  invocations, metamagic and more); 11 races and subraces, including the
+  Goliath and Orc from SRD 5.2.1; 320 spells with class lists; 25
+  creatures; the full weapon and armor tables, adventuring gear, packs and
+  poisons; and the Acolyte background with suggested personality traits,
+  ideals, bonds and flaws.
+- Anything from other books (classes, subclasses, species, backgrounds,
+  feats, spells) goes in your own `homebrew/` pack, which stays on your
+  machine: git ignores it. The DM app loads it on top of the base pack and
+  sends it to players with the rest.
 - Form-based editing on the Content tab: the app writes the TOML for you.
   Base content is never touched; edits become overrides in `homebrew/`.
 - Later packs override earlier ones by id, so homebrew can replace anything.
+  A homebrew class can bring its own spell list without touching the base
+  pack's spells.
 
 **Friendly to new players**
 - A small (i) next to every game term, stat, skill, condition, class, spell
@@ -279,6 +287,18 @@ that every file in `content/` parses and is explained.
 Copy a file from `content/<kind>/` into `homebrew/<kind>/`, change the `id`,
 edit the rest, and press **Reload content** in the app. Or create it from the
 Content tab. The full format is in [docs/CONTENT_FORMAT.md](docs/CONTENT_FORMAT.md).
+`homebrew/` is yours: git ignores everything in it except its `pack.toml`, so
+material from other books never ends up in the repository.
+
+A homebrew class lists its spells in its own file, so the base pack's
+spells stay as they are:
+
+```toml
+[spellcasting]
+ability = "int"
+progression = "half_up"
+list = ["mending", "cure_wounds", "fly"]   # added to these spells' class lists
+```
 
 A modifier is the one mechanism that changes numbers:
 
@@ -293,8 +313,8 @@ condition = "armored"    # optional formula; applies only when true
 ## Folder layout
 
 ```
-content/            base pack (complete SRD): species/ classes/ items/ ... rules.toml
-homebrew/           your pack; same layout; overrides content/ by id
+content/            base pack (SRD only): species/ classes/ items/ ... rules.toml
+homebrew/           your pack; same layout; overrides content/ by id; git ignores it
 saves/<campaign>/   campaign.toml + characters/*.toml + maps/*.toml
 exports/            printable HTML sheets and TOML character exports
 crates/dnd-core     rules engine, data model, TOML loader, grid, export
@@ -326,17 +346,22 @@ build-android.ps1   the player APK on Windows: cargo-ndk + Gradle
 
 Work on a branch and open a pull request. Before you do,
 `cargo build --release --workspace` and `cargo test --workspace` must both
-pass. Code is Rust only. Content in `content/` must come from the SRD,
-written in our own words; original homebrew is welcome in `homebrew/`.
+pass. Code is Rust only. Content in `content/` must come from SRD 5.1 or
+SRD 5.2.1, written in our own words; anything else stays in your own
+`homebrew/`, which git ignores.
 [docs/DEVELOPING.md](docs/DEVELOPING.md) has the build switches and where
 things live.
 
 ## License
 
-MIT. The content in `content/` includes game mechanics from the System
-Reference Document 5.1 ("SRD 5.1") and 5.2 ("SRD 5.2") by Wizards of the
-Coast LLC, available at https://www.dndbeyond.com/srd, licensed under the
-Creative Commons Attribution 4.0 International License
-(https://creativecommons.org/licenses/by/4.0/legalcode). Descriptions are
-written in our own words. Material outside the SRD (the books' other
-subclasses, races and spells) is not included; add it in `homebrew/`.
+The code is MIT. The base pack in `content/` uses SRD material under these
+two attribution statements:
+
+> This work includes material taken from the System Reference Document 5.1 (“SRD 5.1”) by Wizards of the Coast LLC and available at https://dnd.wizards.com/resources/systems-reference-document. The SRD 5.1 is licensed under the Creative Commons Attribution 4.0 International License available at https://creativecommons.org/licenses/by/4.0/legalcode.
+
+> This work includes material from the System Reference Document 5.2.1 (“SRD 5.2.1”) by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.
+
+Descriptions are written in our own words. Only SRD material is included.
+The apps show the same statements wherever the content goes: on the DM
+app's Dashboard under Content packs, and in the player app's Settings and
+start screen.

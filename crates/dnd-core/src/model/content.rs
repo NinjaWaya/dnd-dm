@@ -125,6 +125,11 @@ pub struct Spellcasting {
     /// Which spell list ids this class may pick from (defaults to its own id).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub spell_lists: Vec<String>,
+    /// Spell ids on this class's own list, for spells whose `classes` don't
+    /// name it (a homebrew class bringing its list without changing the base
+    /// pack's spells). `Library::link_class_lists` adds the class to them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub list: Vec<String>,
     /// Spellbook casters (wizard): spells in the book at 1st level, and how
     /// many more are added at each level after. 0 = no spellbook.
     #[serde(default, skip_serializing_if = "is_zero_u32")]

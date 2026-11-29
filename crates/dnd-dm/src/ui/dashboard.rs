@@ -422,6 +422,13 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                         let _ = open::that(&p.path);
                     }
                 });
+                // a pack's licence (the base pack's SRD attribution) goes wherever the pack is shown
+                if !p.license.trim().is_empty() {
+                    // left-aligned: this column is justified, which would stretch the letter spacing
+                    ui.with_layout(egui::Layout::top_down(egui::Align::LEFT), |ui| {
+                        ui.label(theme::muted(p.license.trim()).small());
+                    });
+                }
             }
             ui.horizontal(|ui| {
                 if ui.button("⟳ Reload content").clicked() {

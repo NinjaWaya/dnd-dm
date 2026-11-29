@@ -107,7 +107,7 @@ what is allowed. Tokens that are not on the map are not checked.
 | Class kind | Example | Chooses | Prepares |
 |---|---|---|---|
 | Spellbook | Wizard | cantrips + 6 spells, 2 more per level | from the book, each long rest |
-| Whole list | Cleric, druid, paladin, artificer | cantrips only | from the whole class list |
+| Whole list | Cleric, druid, paladin | cantrips only | from the whole class list |
 | Known | Bard, ranger, sorcerer, warlock | cantrips + `spells_known` per level | nothing: all are ready |
 
 Spells a feature grants (a cleric's domain spells, a paladin's oath, a

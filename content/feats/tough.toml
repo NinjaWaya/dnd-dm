@@ -1,8 +1,0 @@
-id = "tough"
-name = "Tough"
-description = "Your hit point maximum increases by 2 for every level you have, now and in the future."
-
-[[modifiers]]
-target = "hp.max"
-op = "add"
-value = "2 * level"

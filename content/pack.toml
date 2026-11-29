@@ -1,4 +1,7 @@
-name = "Base (complete SRD)"
+name = "Base (SRD)"
 author = "dnd-dm"
-license = "Includes game mechanics from the System Reference Document 5.1 and 5.2 by Wizards of the Coast LLC (https://www.dndbeyond.com/srd), licensed under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/legalcode). Descriptions written in our own words."
-description = "Every SRD class (levels 1-20) with its subclass and class choices, the SRD races plus common subraces, every SRD spell with class lists, weapons and armor, and a starter set of feats, backgrounds, items and monsters. Copy any file into homebrew/ and change it; files there override these by id."
+license = '''
+This work includes material taken from the System Reference Document 5.1 (“SRD 5.1”) by Wizards of the Coast LLC and available at https://dnd.wizards.com/resources/systems-reference-document. The SRD 5.1 is licensed under the Creative Commons Attribution 4.0 International License available at https://creativecommons.org/licenses/by/4.0/legalcode.
+
+This work includes material from the System Reference Document 5.2.1 (“SRD 5.2.1”) by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.'''
+description = "The SRD's classes (levels 1-20) with their subclasses and class choices, its races and subraces, spells with class lists, weapons, armor and gear, and a starter set of feats, items and monsters. Only SRD material belongs here; put anything else in your own homebrew pack. Copy any file into homebrew/ and change it; files there override these by id."

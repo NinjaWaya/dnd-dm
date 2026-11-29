@@ -912,6 +912,8 @@ fn settings_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
     }
     ui.label(theme::muted(format!("Data folder: {}", app.store.dir.display())).small());
     ui.label(theme::muted(format!("dnd-player v{}", env!("CARGO_PKG_VERSION"))).small());
+    section(ui, "Game content");
+    ui.label(theme::muted(dnd_core::SRD_ATTRIBUTION).small());
 }
 
 /// Hit points and armor class in the header: visible on every tab, and the

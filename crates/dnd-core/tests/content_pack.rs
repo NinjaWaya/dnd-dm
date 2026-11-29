@@ -13,11 +13,14 @@ fn content_dir() -> PathBuf {
 fn base_pack_loads_without_warnings() {
     let lib = Library::load_packs(&[content_dir()]);
     assert!(lib.warnings.is_empty(), "{:#?}", lib.warnings);
-    assert!(lib.species.len() >= 17);
-    assert_eq!(lib.classes.len(), 13);
+    // the pack carries Wizards' attribution statements word for word, the same text the apps show
+    assert_eq!(lib.packs[0].license.trim(), dnd_core::SRD_ATTRIBUTION);
+    // the SRD only: anything from other books belongs in a homebrew pack
+    assert!(lib.species.len() >= 11);
+    assert_eq!(lib.classes.len(), 12);
     assert!(lib.subclasses.len() >= 12);
     assert!(lib.items.len() >= 170);
-    assert!(lib.spells.len() >= 335);
+    assert!(lib.spells.len() >= 320);
     assert!(lib.creatures.len() >= 9);
     assert_eq!(lib.rules.skills.len(), 18);
 }
@@ -121,7 +124,7 @@ fn dwarf_fighter_sheet() {
     let lib = Library::load_packs(&[content_dir()]);
     let mut ch = Character::new("bruenor", "Bruenor");
     ch.species = "dwarf".into();
-    ch.background = "soldier".into();
+    ch.background = "acolyte".into();
     ch.classes = vec![ClassLevel { class: "fighter".into(), subclass: Some("champion".into()), level: 4, ..Default::default() }];
     ch.choices.insert("Fighting Style".into(), vec!["style_defense".into()]);
     ch.base_abilities = Abilities { str: 16, dex: 12, con: 14, int: 8, wis: 10, cha: 10 };
@@ -151,9 +154,9 @@ fn dwarf_fighter_sheet() {
     let str_save = s.saves.iter().find(|x| x.key == "str").unwrap();
     assert_eq!(str_save.bonus, 7); // +4 +2 prof +1 ring
     assert!(str_save.proficient);
-    let athletics = s.skills.iter().find(|x| x.key == "athletics").unwrap();
-    assert!(athletics.proficient); // from soldier background
-    assert_eq!(athletics.bonus, 6);
+    let insight = s.skills.iter().find(|x| x.key == "insight").unwrap();
+    assert!(insight.proficient); // from the acolyte background
+    assert_eq!(insight.bonus, 2); // wis 11 -> +0, +2 prof
     assert!(s.features.iter().any(|f| f.name == "Improved Critical"));
     assert!(s.features.iter().any(|f| f.name == "Action Surge" && f.uses == Some(1)));
     assert!(s.proficiencies.weapons.contains(&"martial".to_string()));
@@ -165,11 +168,10 @@ fn elf_wizard_spellcasting() {
     let lib = Library::load_packs(&[content_dir()]);
     let mut ch = Character::new("aria", "Aria");
     ch.species = "elf".into();
-    ch.background = "sage".into();
+    ch.background = "acolyte".into();
     ch.classes = vec![ClassLevel { class: "wizard".into(), subclass: Some("evocation".into()), level: 5, ..Default::default() }];
     ch.base_abilities = Abilities { str: 8, dex: 14, con: 13, int: 16, wis: 12, cha: 10 };
     ch.inventory = vec![InventoryItem { item: "dagger".into(), equipped: true, qty: 1, ..Default::default() }];
-    ch.feats = vec!["tough".into()];
     let s = derive(&ch, &lib);
     assert!(s.warnings.is_empty(), "{:?}", s.warnings);
     assert_eq!(s.abilities.int, 17);
@@ -183,8 +185,8 @@ fn elf_wizard_spellcasting() {
     // dex 16 -> +3; dagger finesse uses dex; proficient via class list
     let dagger = s.attacks.iter().find(|a| a.name == "Dagger").unwrap();
     assert_eq!(dagger.bonus, 6);
-    // HP: 6+1 + (4+1)*4 = 27 + tough 10 = 37
-    assert_eq!(s.hp_max, 37);
+    // HP: 6+1 + (4+1)*4 = 27
+    assert_eq!(s.hp_max, 27);
     assert_eq!(s.ac, 13);
     let perception = s.skills.iter().find(|x| x.key == "perception").unwrap();
     assert!(perception.proficient); // Keen Senses grant
@@ -206,22 +208,75 @@ fn creatures_become_combatants() {
     assert!(html.contains("Spider Climb"));
 }
 
+/// A homebrew pack with one class: a half caster that rounds up (casts from
+/// 1st level) and names its own spell list, the way a homebrew artificer does.
+fn homebrew_tinker_pack() -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("dnd-core-test-tinker-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("classes")).unwrap();
+    std::fs::write(
+        dir.join("classes/tinker.toml"),
+        r#"id = "tinker"
+name = "Tinker"
+hit_die = 8
+primary_abilities = ["int"]
+saving_throws = ["con", "int"]
+subclass_level = 3
+description = "A homebrew half caster for the tests."
+
+[spellcasting]
+ability = "int"
+progression = "half_up"
+prepared = "max(1, int_mod + floor(class.tinker.level / 2))"
+cantrips_known = [2, 2, 2, 2, 2, 2, 2, 2, 2, 3]
+list = ["mending", "cure_wounds", "fly"]
+"#,
+    )
+    .unwrap();
+    dir
+}
+
 #[test]
-fn artificer_casts_from_first_level_and_rounds_up() {
-    let lib = Library::load_packs(&[content_dir()]);
+fn homebrew_half_caster_rounds_up_and_brings_its_own_list() {
+    let pack = homebrew_tinker_pack();
+    let lib = Library::load_packs(&[content_dir(), pack.clone()]);
+    assert!(lib.warnings.is_empty(), "{:?}", lib.warnings);
     let mut ch = Character::new("a", "A");
-    ch.species = "dwarf_warding".into();
+    ch.species = "dwarf".into();
     ch.base_abilities = Abilities { str: 10, dex: 14, con: 14, int: 16, wis: 10, cha: 8 };
     for (lvl, slots) in [(1u32, vec![2, 0, 0]), (3, vec![3, 0, 0]), (5, vec![4, 2, 0]), (9, vec![4, 3, 2])] {
-        ch.classes = vec![ClassLevel { class: "artificer".into(), subclass: Some("alchemist".into()), level: lvl, ..Default::default() }];
+        ch.classes = vec![ClassLevel { class: "tinker".into(), level: lvl, ..Default::default() }];
         let s = derive(&ch, &lib);
         assert!(s.warnings.is_empty(), "{:?}", s.warnings);
         assert_eq!(&s.spell_slots[..3], &slots[..], "level {lvl}");
     }
     let s = derive(&ch, &lib);
-    assert_eq!(s.spellcasting[0].prepared_max, Some(3 + 4)); // int 17 -> +3, half of 9 = 4
-    assert!(s.spells_granted.contains(&"gaseous_form".to_string()));
-    assert!(dnd_core::play::spells_available(&lib, &ch, &s).contains(&"booming_blade".to_string()) == false); // cantrips are learned, not prepared
+    assert_eq!(s.spellcasting[0].prepared_max, Some(3 + 4)); // int 16 -> +3, half of 9 = 4
+    // the class's `list` puts it on those spells' lists, and nowhere else
+    let list: Vec<&str> = lib.spells_for_class("tinker").iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(list.len(), 3, "{list:?}");
+    for id in ["mending", "cure_wounds", "fly"] {
+        assert!(list.contains(&id), "{id} missing from {list:?}");
+    }
+    assert!(lib.spells["cure_wounds"].classes.contains(&"cleric".to_string()), "the spell keeps its own lists");
+    assert!(dnd_core::play::spells_available(&lib, &ch, &s).contains(&"cure_wounds".to_string()));
+    // the base pack on its own never names the homebrew class
+    let base = Library::load_packs(&[content_dir()]);
+    assert!(!base.spells["cure_wounds"].classes.contains(&"tinker".to_string()));
+    let _ = std::fs::remove_dir_all(pack);
+}
+
+#[test]
+fn a_class_list_naming_a_missing_spell_is_reported() {
+    let dir = std::env::temp_dir().join(format!("dnd-core-test-badlist-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("classes")).unwrap();
+    std::fs::write(
+        dir.join("classes/odd.toml"),
+        "id = \"odd\"\nname = \"Odd\"\nhit_die = 6\n\n[spellcasting]\nability = \"cha\"\nlist = [\"no_such_spell\"]\n",
+    )
+    .unwrap();
+    let lib = Library::load_packs(&[content_dir(), dir.clone()]);
+    assert!(lib.warnings.iter().any(|w| w.contains("no_such_spell")), "{:?}", lib.warnings);
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]

@@ -90,7 +90,7 @@ if [ "$desktop" = 1 ]; then
 [Desktop Entry]
 Type=Application
 Name=dnd-dm (Dungeon Master)
-Comment=Run a D&D game: characters, maps, encounters, Wi-Fi server for players
+Comment=Run a fifth edition (5E compatible) game: characters, maps, encounters, Wi-Fi server for players
 Exec=$here/dnd-dm
 Path=$here
 Terminal=false

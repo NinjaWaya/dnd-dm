@@ -22,7 +22,7 @@ fn wait_for<T>(c: &Client, what: &str, mut f: impl FnMut(Evt) -> Option<T>) -> T
 fn draft(name: &str) -> Character {
     let mut c = Character::new("", name);
     c.species = "dwarf".into();
-    c.background = "soldier".into();
+    c.background = "acolyte".into();
     c.classes = vec![ClassLevel { class: "fighter".into(), level: 7, ..Default::default() }];
     c.base_abilities = Abilities { str: 15, dex: 12, con: 14, int: 8, wis: 13, cha: 10 };
     c.ability_method = "standard_array".into();
@@ -99,7 +99,7 @@ fn player_builds_uploads_and_owns_a_character() {
         assert_eq!(sheet.abilities, preview.abilities);
         assert!(ch.inventory.iter().any(|i| i.item == "chain_mail" && !i.custom), "starting gear: {:?}", ch.inventory);
         assert!(!ch.inventory.iter().any(|i| i.item == "leather_armor"));
-        assert_eq!(ch.currency.gp, 10, "the soldier's 10 gp");
+        assert_eq!(ch.currency.gp, 15, "the acolyte's 15 gp");
     }
 
     // the server rolls ability scores, once, and only those numbers are accepted
