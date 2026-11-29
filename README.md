@@ -235,9 +235,13 @@ On first start the app creates `homebrew/`, `saves/`, `exports/` and a
   Allow it on private networks so phones can connect.
 - **"Access is denied"** while building means the app is still open. Close it
   (it saves on exit) and build again.
-- The newest changes were made and tested on Linux and Android, and have
-  not been built on Windows yet. [docs/WINDOWS_CATCHUP.md](docs/WINDOWS_CATCHUP.md)
-  lists what to build and check there.
+- Last built and checked on Windows on 2026-11-28: tests pass, both apps
+  look right at 125 % and 150 % display scaling, and `build-android.ps1
+  -Release` makes the APK. Known there: at 150 % the Maps panel on the Map
+  tab is cut off on the right, and a phone that has an APK built on Linux
+  takes a Windows-built one only after it is uninstalled (the debug keys
+  differ). The SRD-only base pack, automatic sending and the list of your
+  characters came after that and were made on Linux.
 
 ### Player app
 
@@ -343,7 +347,6 @@ build-android.ps1   the player APK on Windows: cargo-ndk + Gradle
 | [API.md](docs/API.md) | What player apps can call |
 | [DEVELOPING.md](docs/DEVELOPING.md) | Dev switches, screenshots, the practice table, the look, where things live |
 | [LINUX.md](docs/LINUX.md) | Building on Linux |
-| [WINDOWS_CATCHUP.md](docs/WINDOWS_CATCHUP.md) | What to build and check on Windows after the Linux work |
 | [MAP_RESEARCH.md](docs/MAP_RESEARCH.md) | The research the map design came from |
 
 ## Contributing
