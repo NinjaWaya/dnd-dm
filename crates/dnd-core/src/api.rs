@@ -156,6 +156,14 @@ pub struct Seat {
     /// for (campaign-wide, or for the assigned character).
     #[serde(default)]
     pub allow_rule_breaks: bool,
+    /// Every character that belongs to this player in this campaign (built
+    /// by them or made for them by the DM); between sessions they may switch
+    /// to any of these with `/api/player/claim`.
+    #[serde(default)]
+    pub mine: Vec<CharListed>,
+    /// Ids in `mine` this player built themselves (they may rebuild those).
+    #[serde(default)]
+    pub made: Vec<String>,
 }
 
 /// A player asking the server to roll their ability scores.
@@ -173,6 +181,14 @@ pub struct CreateReq {
     /// Which option of each starting-equipment line to take (0 = first).
     #[serde(default)]
     pub gear: Vec<usize>,
+    /// Keep the player's other characters: add this one as a new character
+    /// (or, with `replace`, update that one). Without it the upload replaces
+    /// the character this device made, as older apps expect.
+    #[serde(default)]
+    pub add: bool,
+    /// With `add`: id of one of the player's own characters to replace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replace: Option<String>,
 }
 
 /// What a player may build a character from.

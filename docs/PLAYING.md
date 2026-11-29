@@ -7,7 +7,13 @@ everything (dice, hits, damage); phones only ask.
 
 1. **DM**: open `dnd-dm`, pick or make a campaign, start the server (top bar).
 2. **Players**: open `dnd-player`, type a name, connect. Each makes a
-   character (species, class, scores, skills, gear, **spells**) and sends it.
+   character (species, class, scores, skills, gear, **spells**). There is no
+   send button: once every pick is made it goes to the DM by itself, a few
+   seconds after the player stops changing it, and later changes in the
+   builder follow. A character built offline goes the moment the phone
+   joins. A new character is added to the player's list; the old ones stay,
+   and the player switches between them (tap the name on the sheet) until
+   the game starts.
    A player who already has a character can still swap chosen spells on the
    Spells tab until the game starts.
 3. **DM**: Dashboard → *Start game*. From then on the DM hands out

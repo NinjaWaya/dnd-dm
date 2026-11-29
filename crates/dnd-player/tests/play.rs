@@ -60,13 +60,13 @@ fn a_wizard_plays_a_session() {
     c.spells.prepared = vec!["magic_missile".into(), "shield".into(), "sleep".into(), "cure_wounds".into()];
     let mut greedy = c.clone();
     greedy.spells.known.push("fireball".into());
-    mira.tx.send(Cmd::Create { character: Box::new(greedy), gear: vec![] }).unwrap();
+    mira.tx.send(Cmd::Create { character: Box::new(greedy), gear: vec![], add: false, replace: None }).unwrap();
     let refused = wait_for(&mira, "refusal", |e| match e {
         Evt::CreateFailed(why) => Some(why),
         _ => None,
     });
     assert!(refused.contains("Fireball"), "a level 1 wizard cannot take fireball: {refused}");
-    mira.tx.send(Cmd::Create { character: Box::new(c), gear: vec![] }).unwrap();
+    mira.tx.send(Cmd::Create { character: Box::new(c), gear: vec![], add: false, replace: None }).unwrap();
     let id = wait_for(&mira, "created", |e| match e {
         Evt::Created(seat) => seat.character,
         _ => None,

@@ -46,7 +46,12 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
                 // the name takes what is left and is cut short rather than pushing the numbers off
                 ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
-                    ui.add(egui::Label::new(egui::RichText::new(name).strong().size(20.0).color(theme::ORANGE)).truncate());
+                    // tap the name for the list of this player's characters
+                    let n = app.my_characters().len();
+                    let shown = if n > 1 { format!("{name} ▼") } else { name.to_string() };
+                    if ui.add(egui::Label::new(egui::RichText::new(shown).strong().size(20.0).color(theme::ORANGE)).truncate().sense(egui::Sense::click())).clicked() {
+                        app.show_my_characters();
+                    }
                     // "Saved to DM", "Connected to ..." show here for a moment, in the line under the name
                     let note = (!app.status_error && !app.status.is_empty() && app.status_at.elapsed().as_secs() < 3).then(|| app.status.clone());
                     match note {
@@ -865,9 +870,13 @@ fn settings_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
         if ui.button("Switch game / change name").clicked() {
             app.screen = Screen::Connect;
         }
-        if can_choose && ui.button("Switch character").clicked() {
-            let _ = app.client.tx.send(Cmd::LoadList);
-            app.screen = Screen::Pick;
+        let n = app.my_characters().len();
+        let label = if n > 1 { format!("Your characters ({n})") } else { "Your characters".to_string() };
+        if (can_choose || n > 0 || app.can_create()) && ui.button(label).clicked() {
+            if can_choose {
+                let _ = app.client.tx.send(Cmd::LoadList);
+            }
+            app.show_my_characters();
         }
         if ui.button("⟳ Refresh").clicked() {
             let _ = app.client.tx.send(Cmd::Refresh);

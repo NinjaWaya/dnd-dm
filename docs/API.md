@@ -47,7 +47,7 @@ player for their name. The DM sees every device by name on the Dashboard
 | method | path | notes |
 |--------|------|-------|
 | POST | `/api/player/register` | body `{device_id, name}`; needs the join code. Call on connect and on every refresh (it is also the heartbeat). Returns a `Seat`: `{device_id, name, character, character_name, can_choose}`; `character` is `null` until the DM assigns one. |
-| POST | `/api/player/claim` | body `{device_id, character}`; only when the DM ticked "Players may pick their own character" (`can_choose`), else 403; 409 if another device holds that character. Returns the `Seat`. |
+| POST | `/api/player/claim` | body `{device_id, character}`; when the DM ticked "Players may pick their own character" (`can_choose`), or, between sessions, for one of the player's own characters (`Seat.mine`); else 403. 409 if another device holds that character. Returns the `Seat`. |
 | GET | `/ws?device=<device_id>` | same socket as `/ws`; while it is open the device shows as online. |
 
 A device counts as online for 45 s after its last check-in. Send
@@ -70,13 +70,17 @@ asked), `made_character` (the assigned character is one this player built),
 assigned character is the player's own, which they may rebuild) and
 `allow_rule_breaks` (the DM lets this device pick options its character
 doesn't qualify for: campaign-wide `settings.allow_rule_breaks`, or the
-character's own `allow_rule_breaks`).
+character's own `allow_rule_breaks`), `mine` (every character of this player:
+the ones this device built, the ones whose `player` is the device's name, and
+the one it plays; as `{id, name, player, level, class_line}`) and `made` (the
+ids in `mine` this device built). Each device remembers every character it
+built in `[[devices]] made_all` (`made` is the latest).
 
 | method | path | notes |
 |--------|------|-------|
 | GET | `/api/player/builder` | → `{species, classes, subclasses, backgrounds, feats, items, item_entries, rules, start_level, spells}`: every non-hidden choice, item names (id → name) and the full item entries, the rules tables and every visible spell, enough to build and preview a character offline and to explain every pick. |
 | POST | `/api/player/abilities/roll` | body `{device_id}`. The server rolls 4d6-drop-lowest six times, stores the set on the device, writes it to the campaign log and returns the `Seat`. Calling again returns the same set until the DM clears it (↻ on the device's row). 403 while the game is live. |
-| POST | `/api/player/characters` | body `{device_id, character, gear}`; needs the join code and a registered device. 403 while the game is live, 409 if the DM assigned this device its character, 400 with a readable reason if a choice is not legal. Returns 201 and the new `Seat`; the character is assigned to the device. If the device already plays a character it made, that one is replaced. |
+| POST | `/api/player/characters` | body `{device_id, character, gear}`; needs the join code and a registered device. 403 while the game is live, 409 if the DM assigned this device its character, 400 with a readable reason if a choice is not legal. Returns 201 and the new `Seat`; the character is assigned to the device. With `add: true` (current apps) the upload is a new character and the player's others stay; `replace: "<id>"` updates one of the player's own characters instead (409 if it isn't theirs). Without `add` (older apps), if the device already plays a character it made, that one is replaced. The player app calls this by itself whenever a finished draft changes, so a run of replacements under the same name leaves one "updated their character" line in the log instead of one per change. |
 
 The server keeps only what a player may choose: name, species, one class at
 the campaign's start level, the subclass (required once the class has

@@ -134,7 +134,7 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
             if app.builder.is_some() {
                 ui.add_space(16.0);
                 theme::section(ui, "Before the game");
-                ui.label(theme::muted("Build a character now, even away from the table, and upload it when you next connect before the game starts."));
+                ui.label(theme::muted("Build a character now, even away from the table. Once it is finished it goes to the DM by itself the next time you join, before the game starts."));
                 if app.builder_bundled {
                     ui.label(theme::muted("No DM needed yet: this uses the standard species, classes and backgrounds. Your DM's campaign may add or leave out some.").small());
                 }

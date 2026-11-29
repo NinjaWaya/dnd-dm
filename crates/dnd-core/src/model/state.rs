@@ -312,6 +312,11 @@ pub struct Device {
     /// rebuild that one between sessions).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub made: String,
+    /// Every character this device's player built in this campaign, oldest
+    /// first (`made` is the latest). They may switch between these and
+    /// rebuild them between sessions.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub made_all: Vec<String>,
     /// Ability scores the server rolled for this player (4d6 drop lowest, six times).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rolled: Vec<i32>,
@@ -403,6 +408,23 @@ impl Campaign {
     }
 
     /// The character a device plays, if it is assigned one that still exists.
+    /// True when this device's player built the character themselves.
+    pub fn device_made(&self, device_id: &str, character_id: &str) -> bool {
+        self.device(device_id).map(|d| !character_id.is_empty() && (d.made == character_id || d.made_all.iter().any(|m| m == character_id))).unwrap_or(false)
+    }
+
+    /// The characters that belong to this device's player: the ones they
+    /// built, the ones whose `player` is their name (made for them by the DM)
+    /// and the one they play now, in campaign order.
+    pub fn device_characters(&self, device_id: &str) -> Vec<&super::Character> {
+        let Some(d) = self.device(device_id) else { return Vec::new() };
+        let name = d.name.trim();
+        self.characters
+            .iter()
+            .filter(|c| c.id == d.character || self.device_made(device_id, &c.id) || (!name.is_empty() && c.player.trim().eq_ignore_ascii_case(name)))
+            .collect()
+    }
+
     pub fn device_character(&self, device_id: &str) -> Option<&super::Character> {
         let d = self.device(device_id)?;
         if d.character.is_empty() {

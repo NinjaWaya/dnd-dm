@@ -31,10 +31,31 @@ testing). It talks to the DM's `dnd-dm` server over Wi-Fi and shares
   The builder works before the app has ever reached a DM: the standard
   content (`content/`) is packed into the app when it is built
   (`crates/dnd-player/build.rs`), so "Create a character" is on the connect
-  screen from the first start. The draft is kept on the device and uploaded
-  after connecting, before the game starts; once connected, the campaign's
-  own list replaces the built-in one. Server-rolled ability scores still
-  need the DM.
+  screen from the first start. The draft is kept on the device; once
+  connected, the campaign's own list replaces the built-in one. Server-rolled
+  ability scores still need the DM.
+- **No send button** — a finished character goes to the DM by itself
+  (`PlayerApp::auto_send` in `app.rs`). Finished means the server's own check
+  passes (run in the app on the campaign's content) and no skill, spell or
+  class choice is left open. In the builder it goes about 3 s after the last
+  change, the builder stays open, and later changes update the same character
+  on the DM's side; leaving the builder opens the sheet. A draft finished
+  offline goes as soon as the device joins a game that has not started. A new
+  character is *added*: the player's other characters stay. Rebuilding one
+  (which resets it) keeps its *Replace my character* button, and a draft with
+  picks deliberately left open can be sent with *Send it as it is*. The
+  builder's top bar always shows "✓ saved on this phone" (or "saving…") and
+  one line on where the draft stands with the DM (not ready and why, ready,
+  sending, the DM has it, refused); tapping that line scrolls to the details.
+  Against a DM app too old to keep several characters per player the app
+  never adds by itself, since that server would replace the character the
+  device plays; it says so and leaves the choice to the player.
+- **Your characters** — every character of the player in this game (built by
+  them, or made for them by the DM with their name as the player), the one
+  being played marked, and the draft with its state. Tap one to play it
+  between sessions. Opened from the character's name in the sheet header
+  (shown with ▼ when there are several) or Settings → *Your characters*;
+  `ui/pick.rs`.
 - **Live sheet** — abilities, saves, skills (tap to roll), AC, initiative,
   speed, HP with damage/heal buttons, death saves, inspiration, attacks with
   roll buttons, spell slots (tap pips), prepared spells, inventory and coins,

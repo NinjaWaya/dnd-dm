@@ -104,6 +104,23 @@ pub struct PlayerApp {
     pub draft: Character,
     pub draft_saved: Character,
     pub draft_saved_at: Instant,
+    /// The draft as last seen in the builder and when it last changed: a
+    /// finished draft goes to the DM once the player pauses (`auto_send`).
+    draft_seen: Character,
+    draft_changed_at: Instant,
+    /// What is on its way to the DM now, what the DM last took, and what
+    /// it last refused (not retried until the draft changes).
+    pub draft_sending: Option<Upload>,
+    pub draft_sent: Option<Upload>,
+    pub draft_refused: Option<Upload>,
+    /// Character the builder made on the DM's server during this run: later
+    /// changes in the builder update it without asking.
+    pub draft_made: Option<String>,
+    /// Last answer of the server's own check on the draft, run locally.
+    draft_check: Option<(Upload, Option<String>)>,
+    /// The player opened their list of characters from the sheet: stay on
+    /// it until they pick one or go back.
+    pub browsing: bool,
     pub rng: Rng,
     pub dice_formula: String,
     pub dice_log: Vec<String>,
@@ -129,9 +146,21 @@ pub struct PlayerApp {
 
 const EDIT_DEBOUNCE: Duration = Duration::from_millis(700);
 
+/// How long the player must leave the builder alone before a finished
+/// character is sent: long enough not to send every letter of a name.
+const SEND_PAUSE: Duration = Duration::from_secs(3);
+
+/// A draft as it is uploaded: the character without the builder's own
+/// notes, and the starting-equipment choices.
+pub type Upload = (Character, Vec<usize>);
+
 impl PlayerApp {
     pub fn new(cc: &eframe::CreationContext<'_>, data_dir: PathBuf) -> Self {
-        theme::apply(&cc.egui_ctx);
+        Self::with_context(&cc.egui_ctx, data_dir)
+    }
+
+    pub fn with_context(egui_ctx: &egui::Context, data_dir: PathBuf) -> Self {
+        theme::apply(egui_ctx);
         let mut store = Store::new(data_dir);
         let mut config = store.load_config();
         // carry on in the game this device was last in
@@ -142,10 +171,10 @@ impl PlayerApp {
             config.device_id = crate::store::new_device_id();
             store.save_config(&config);
         }
-        cc.egui_ctx.set_zoom_factor(config.zoom.clamp(0.7, 1.8));
+        egui_ctx.set_zoom_factor(config.zoom.clamp(0.7, 1.8));
         dnd_mapview::help::set_touch(true);
         dnd_mapview::help::set_enabled(config.show_help);
-        let client = Client::spawn(cc.egui_ctx.clone());
+        let client = Client::spawn(egui_ctx.clone());
         let mut app = Self {
             url_input: config.server_url.clone(),
             code_input: config.join_code.clone(),
@@ -157,6 +186,14 @@ impl PlayerApp {
             draft: Character::default(),
             draft_saved: Character::default(),
             draft_saved_at: Instant::now(),
+            draft_seen: Character::default(),
+            draft_changed_at: Instant::now(),
+            draft_sending: None,
+            draft_sent: None,
+            draft_refused: None,
+            draft_made: None,
+            draft_check: None,
+            browsing: false,
             store,
             config,
             client,
@@ -407,6 +444,18 @@ impl PlayerApp {
         let _ = self.client.tx.send(Cmd::Claim(id.to_string()));
     }
 
+    /// Open the list of this player's characters (and the draft) from the sheet.
+    pub fn show_my_characters(&mut self) {
+        self.browsing = true;
+        self.screen = Screen::Pick;
+        let _ = self.client.tx.send(Cmd::Refresh);
+    }
+
+    /// Every character of this player in the game, as the server last said.
+    pub fn my_characters(&self) -> Vec<dnd_core::api::CharListed> {
+        self.seat.as_ref().map(|s| s.mine.clone()).unwrap_or_default()
+    }
+
     /// True when the player may choose from the list themselves.
     pub fn can_choose(&self) -> bool {
         self.seat.as_ref().map(|s| s.can_choose).unwrap_or(false)
@@ -451,15 +500,153 @@ impl PlayerApp {
     pub fn discard_draft(&mut self) {
         self.draft = Character::default();
         self.draft_saved = Character::default();
+        self.draft_sent = None;
         self.store.clear_draft();
     }
 
-    pub fn upload_draft(&mut self) {
-        self.save_draft();
+    /// The draft as the server gets it.
+    pub fn upload_form(&self) -> Upload {
         let mut character = self.draft.clone();
         let gear = crate::ui::create::gear_choices(&character);
         character.custom.clear();
-        let _ = self.client.tx.send(Cmd::Create { character: Box::new(character), gear });
+        (character, gear)
+    }
+
+    /// Why the DM's server would refuse the draft, or None when it would take
+    /// it: the server's own check, run here on the campaign's content.
+    pub fn draft_problem_with(&mut self, lib: &dnd_core::Library) -> Option<String> {
+        let form = self.upload_form();
+        if let Some((f, p)) = &self.draft_check {
+            if *f == form {
+                return p.clone();
+            }
+        }
+        let seat = self.seat.as_ref();
+        let rolled: Vec<i32> = seat.map(|s| s.rolled.clone()).unwrap_or_default();
+        let mut campaign = dnd_core::Campaign::default();
+        campaign.settings.allow_rule_breaks = seat.map(|s| s.allow_rule_breaks).unwrap_or(false);
+        let cx = dnd_core::builder::UploadContext { start_level: self.start_level(), rolled: &rolled, gear: &form.1, replacing: None };
+        let p = dnd_core::builder::prepare_player_character(lib, &campaign, "player", &form.0, &cx).err();
+        self.draft_check = Some((form, p.clone()));
+        p
+    }
+
+    fn draft_problem(&mut self) -> Option<String> {
+        let Some(lib) = self.builder_lib.take() else { return Some("the campaign's content isn't here yet".into()) };
+        let p = self.draft_problem_with(&lib);
+        self.builder_lib = Some(lib);
+        p
+    }
+
+    /// `replace`: the player's own character this upload updates; None adds
+    /// a new character and keeps the others.
+    fn send_form(&mut self, form: Upload, replace: Option<String>) {
+        self.save_draft();
+        self.draft_sending = Some(form.clone());
+        let (character, gear) = form;
+        let _ = self.client.tx.send(Cmd::Create { character: Box::new(character), gear, add: true, replace });
+    }
+
+    /// Send the draft now, from a button: "Replace my character" of a
+    /// rebuild, or "Send it as it is" for a draft with picks left open.
+    pub fn upload_draft(&mut self) {
+        if self.draft_sending.is_some() {
+            return;
+        }
+        let replace = crate::ui::create::rebuilds(&self.draft).filter(|id| self.owns_made(id)).or_else(|| self.send_target().flatten());
+        let form = self.upload_form();
+        self.send_form(form, replace);
+    }
+
+    /// False when the DM's app is too old to keep several characters per
+    /// player: it would replace the one this device plays instead of adding.
+    /// (A newer server always lists the played character in `mine`.)
+    pub fn server_keeps_all(&self) -> bool {
+        self.seat.as_ref().map(|s| s.character.is_none() || !s.mine.is_empty()).unwrap_or(false)
+    }
+
+    /// The player built this character themselves (so they may rebuild it).
+    fn owns_made(&self, id: &str) -> bool {
+        self.seat.as_ref().map(|s| s.made.iter().any(|m| m == id)).unwrap_or(false)
+    }
+
+    /// Where a finished draft goes by itself, if it does: `Some(None)` adds
+    /// it as a new character (the player's others stay), `Some(Some(id))`
+    /// updates the character the builder made from it this run. None: it
+    /// doesn't go by itself (offline, game running, a character the DM gave,
+    /// or the rebuild of an older character, which resets it and takes a tap).
+    pub fn send_target(&self) -> Option<Option<String>> {
+        if !self.can_create() {
+            return None;
+        }
+        let rebuilds = crate::ui::create::rebuilds(&self.draft);
+        match &self.draft_made {
+            Some(id) if self.owns_made(id) => (self.screen == Screen::Create && rebuilds.as_deref().map(|r| r == id).unwrap_or(true)).then(|| Some(id.clone())),
+            _ if rebuilds.is_some() => None,
+            // adding to an older DM app would overwrite the character this device plays
+            _ if !self.server_keeps_all() => None,
+            _ => Some(None),
+        }
+    }
+
+    pub fn sends_by_itself(&self) -> bool {
+        self.send_target().is_some()
+    }
+
+    /// Called every frame: remembers when the player last changed the draft.
+    fn note_draft_change(&mut self) {
+        if self.screen == Screen::Create && self.draft != self.draft_seen {
+            self.draft_seen = self.draft.clone();
+            self.draft_changed_at = Instant::now();
+        }
+    }
+
+    /// Hand a finished draft to the DM without being asked. In the builder it
+    /// waits until the player pauses, unless `now`.
+    pub fn auto_send(&mut self, now: bool) {
+        if self.draft_sending.is_some() || self.busy || self.draft.ability_method.is_empty() {
+            return;
+        }
+        let Some(target) = self.send_target() else { return };
+        if self.screen == Screen::Create && !now && self.draft_changed_at.elapsed() < SEND_PAUSE {
+            return;
+        }
+        if !crate::ui::create::open_picks(&self.draft).is_empty() {
+            return; // not complete yet: skills, spells or choices still to pick
+        }
+        let form = self.upload_form();
+        if self.draft_sent.as_ref() == Some(&form) || self.draft_refused.as_ref() == Some(&form) {
+            return;
+        }
+        if self.draft_problem().is_some() {
+            return;
+        }
+        self.send_form(form, target);
+    }
+
+    /// The builder's back button: send what is finished, then show the
+    /// character sheet if this device has one.
+    pub fn leave_builder(&mut self) {
+        self.save_draft();
+        self.auto_send(true);
+        let done = self.draft_sending.is_none() && self.draft_sent.is_some() && self.draft_sent == Some(self.upload_form());
+        if done {
+            // the DM has exactly this character; nothing is left to draft
+            self.discard_draft();
+            self.draft_made = None;
+        }
+        let assigned = self.seat.as_ref().and_then(|s| s.character.clone());
+        match assigned {
+            Some(id) if self.online || self.character.as_ref().map(|c| c.id == id).unwrap_or(false) => {
+                if self.character.as_ref().map(|c| c.id == id).unwrap_or(false) && self.sheet.is_some() {
+                    self.screen = Screen::Sheet;
+                } else {
+                    self.open_character(&id);
+                }
+            }
+            _ if self.seat.is_some() && self.online => self.screen = Screen::Pick,
+            _ => self.screen = Screen::Connect,
+        }
     }
 
     /// Level that player-made characters start at in this campaign.
@@ -495,6 +682,7 @@ impl PlayerApp {
         d.notes = c.notes.clone();
         d.spells.known = c.spells.known.clone();
         d.spells.prepared = c.spells.prepared.clone();
+        crate::ui::create::set_rebuilds(&mut d, Some(&c.id));
         self.draft = d;
         self.screen = Screen::Create;
     }
@@ -511,13 +699,19 @@ impl PlayerApp {
 
     fn on_seat(&mut self, seat: Seat, fresh: bool) {
         self.online = true;
+        self.draft_check = None;
+        if seat.game_live {
+            // once a game has been played the character has a history: a later
+            // rebuild resets it, so that takes a tap again
+            self.draft_made = None;
+        }
         let assigned = seat.character.clone();
         let assigned_name = seat.character_name.clone();
         self.seat = Some(seat);
         match assigned {
             Some(id) => {
                 let changed = id != self.config.character_id;
-                if changed || self.screen == Screen::Pick || (fresh && self.screen == Screen::Connect) {
+                if changed || (self.screen == Screen::Pick && !self.browsing) || (fresh && self.screen == Screen::Connect) {
                     if changed {
                         self.last_edit = None;
                         self.set_status(format!("You are playing {assigned_name}"), false);
@@ -537,6 +731,7 @@ impl PlayerApp {
     }
 
     pub fn open_character(&mut self, id: &str) {
+        self.browsing = false;
         self.config.character_id = id.to_string();
         self.persist();
         if let Some((c, s)) = self.store.load_cached(id) {
@@ -581,6 +776,8 @@ impl PlayerApp {
                 Evt::Busy(b) => self.busy = b,
                 Evt::Connected(info) => {
                     self.online = true;
+                    // a refusal may have been the network or another campaign: try again
+                    self.draft_refused = None;
                     self.set_status(format!("Connected to '{}'", info.campaign), false);
                     self.enter_game(&info.campaign);
                     self.info = Some(info);
@@ -599,17 +796,35 @@ impl PlayerApp {
                     let _ = self.client.tx.send(Cmd::Refresh);
                 }
                 Evt::Builder(o) => {
+                    self.draft_check = None;
                     self.store.save_builder(&o);
                     self.set_builder(*o);
                     self.builder_bundled = false;
                 }
                 Evt::Created(seat) => {
-                    self.discard_draft();
-                    self.screen = Screen::Pick;
-                    self.on_seat(seat, true);
+                    let sent = self.draft_sending.take();
+                    if self.screen == Screen::Create {
+                        // still building: stay here, later changes update this character
+                        self.draft_made = seat.character.clone();
+                        self.draft_sent = sent;
+                        // after a restart the draft still knows it is this character, so it is never sent twice
+                        crate::ui::create::set_rebuilds(&mut self.draft, seat.character.as_deref());
+                        self.save_draft();
+                        self.config.character_id = seat.character.clone().unwrap_or_default();
+                        self.seat = Some(seat);
+                        self.persist();
+                        self.set_status("Saved to the DM", false);
+                    } else {
+                        self.discard_draft();
+                        self.draft_made = None;
+                        self.screen = Screen::Pick;
+                        self.on_seat(seat, true);
+                        self.set_status("Your character is with the DM", false);
+                    }
                 }
                 Evt::CreateFailed(e) => {
-                    self.set_status(format!("Upload failed: {e}"), true);
+                    self.draft_refused = self.draft_sending.take();
+                    self.set_status(format!("The DM's server didn't take your character: {e}"), true);
                     let _ = self.client.tx.send(Cmd::Refresh);
                 }
                 Evt::Characters(list) => self.characters = list,
@@ -808,6 +1023,9 @@ impl eframe::App for PlayerApp {
         if self.screen == Screen::Create && self.draft != self.draft_saved && self.draft_saved_at.elapsed() > Duration::from_secs(2) {
             self.save_draft();
         }
+        // a finished character goes to the DM without a button
+        self.note_draft_change();
+        self.auto_send(false);
         if self.screen != Screen::Connect && !self.config.server_url.is_empty() {
             let every = if self.online { Duration::from_secs(20) } else { Duration::from_secs(8) };
             if self.last_poll.elapsed() > every && !self.busy {
@@ -865,5 +1083,183 @@ mod tests {
         assert!(!o.rules.standard_array.is_empty());
         let lib = dnd_core::builder::library_from_options(&o);
         assert_eq!(lib.classes.len(), o.classes.len());
+    }
+
+    // ---- finished characters reach the DM without a Send button
+
+    use std::sync::{Arc, RwLock};
+
+    fn scratch_dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("dnd-player-test-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn table() -> (Arc<RwLock<dnd_core::World>>, dnd_server::ServerHandle, String) {
+        let content = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../content");
+        let world = Arc::new(RwLock::new(dnd_core::World::new(vec![content])));
+        let server = dnd_server::start_local(world.clone(), 0).unwrap();
+        let url = format!("http://127.0.0.1:{}", server.addr.port());
+        (world, server, url)
+    }
+
+    fn finished_draft(name: &str) -> Character {
+        let mut c = Character::new("", name);
+        c.species = "dwarf".into();
+        c.background = "acolyte".into();
+        c.classes = vec![dnd_core::ClassLevel { class: "fighter".into(), level: 1, ..Default::default() }];
+        c.base_abilities = dnd_core::Abilities { str: 15, dex: 12, con: 14, int: 8, wis: 13, cha: 10 };
+        c.ability_method = "standard_array".into();
+        c.skill_proficiencies = vec!["perception".into(), "survival".into()];
+        c
+    }
+
+    /// What `update` does for the draft each frame, minus the drawing.
+    fn frame(app: &mut PlayerApp) {
+        app.pump_events();
+        app.note_draft_change();
+        app.auto_send(false);
+    }
+
+    fn idle(app: &mut PlayerApp) {
+        for _ in 0..20 {
+            frame(app);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn frames(app: &mut PlayerApp, what: &str, mut done: impl FnMut(&PlayerApp) -> bool) {
+        let end = Instant::now() + Duration::from_secs(15);
+        while Instant::now() < end {
+            frame(app);
+            if done(app) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        panic!("timed out waiting for {what}");
+    }
+
+    /// The player stopped touching the builder a while ago.
+    fn pause(app: &mut PlayerApp) {
+        app.draft_seen = app.draft.clone();
+        app.draft_changed_at = Instant::now().checked_sub(SEND_PAUSE + Duration::from_millis(100)).unwrap();
+    }
+
+    fn join(app: &mut PlayerApp, url: &str, name: &str) {
+        app.url_input = url.into();
+        app.name_input = name.into();
+        app.connect();
+    }
+
+    #[test]
+    fn draft_finished_offline_goes_to_the_dm_on_join() {
+        let (world, _server, url) = table();
+        let dir = scratch_dir("join");
+        let mut app = PlayerApp::with_context(&egui::Context::default(), dir.clone());
+        // built on the bus, before ever reaching the DM
+        app.open_builder();
+        app.draft = finished_draft("Yes");
+        app.save_draft();
+        assert!(app.draft_problem().is_none(), "the draft is finished: {:?}", app.draft_problem());
+        app.screen = Screen::Connect;
+
+        join(&mut app, &url, "Tony");
+        frames(&mut app, "the character on the DM's side and its sheet on the phone", |a| a.screen == Screen::Sheet && a.sheet.is_some());
+
+        let w = world.read().unwrap();
+        let yes = w.campaign.character("yes").expect("the DM has Yes");
+        assert_eq!(yes.player, "Tony");
+        assert_eq!(app.config.character_id, "yes");
+        assert!(app.draft.ability_method.is_empty(), "the draft is used up");
+        assert!(app.store.load_draft().is_none(), "and gone from the device");
+        assert!(w.campaign.log.iter().any(|l| l.text == "'Tony' made the character Yes"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn builder_sends_when_finished_and_keeps_the_dm_up_to_date() {
+        let (world, _server, url) = table();
+        let dir = scratch_dir("builder");
+        let mut app = PlayerApp::with_context(&egui::Context::default(), dir.clone());
+        join(&mut app, &url, "Sam");
+        frames(&mut app, "a seat", |a| a.seat.is_some() && a.can_create());
+
+        // not finished yet: nothing goes
+        app.open_builder();
+        app.draft = finished_draft("");
+        pause(&mut app);
+        idle(&mut app);
+        assert!(app.draft_sending.is_none() && world.read().unwrap().campaign.characters.is_empty());
+
+        // named, but a pick is still open: nothing goes until it is made
+        app.draft.name = "Rook".into();
+        crate::ui::create::set_open_picks(&mut app.draft, &["Fighting Style (1 more)".to_string()]);
+        pause(&mut app);
+        idle(&mut app);
+        assert!(app.draft_sending.is_none() && world.read().unwrap().campaign.characters.is_empty());
+
+        // complete: it goes after the pause; the builder stays open
+        crate::ui::create::set_open_picks(&mut app.draft, &[]);
+        frame(&mut app);
+        assert!(app.draft_sending.is_none(), "not while the player is still typing");
+        pause(&mut app);
+        frames(&mut app, "Rook on the DM's side", |a| a.draft_made.as_deref() == Some("rook"));
+        assert_eq!(app.screen, Screen::Create);
+        assert!(world.read().unwrap().campaign.character("rook").is_some());
+
+        // two more changes: the DM's copy follows, one log line for both
+        for story in ["Raised by bats", "Raised by bats, fed by owls"] {
+            app.draft.backstory = story.into();
+            pause(&mut app);
+            frames(&mut app, "the update", |a| a.draft_sending.is_none() && a.draft_sent.as_ref().map(|s| s.0.backstory == story).unwrap_or(false));
+        }
+        {
+            let w = world.read().unwrap();
+            assert_eq!(w.campaign.characters.len(), 1);
+            assert_eq!(w.campaign.character("rook").unwrap().backstory, "Raised by bats, fed by owls");
+            assert_eq!(w.campaign.log.iter().filter(|l| l.text == "'Sam' updated their character Rook").count(), 1);
+        }
+
+        // back: the draft is done and the sheet opens
+        app.leave_builder();
+        frames(&mut app, "the sheet", |a| a.screen == Screen::Sheet && a.sheet.is_some());
+        assert!(app.draft.ability_method.is_empty());
+
+        // a second finished character is added, not swapped for Rook: both are the player's
+        app.draft = finished_draft("Other");
+        frames(&mut app, "Other on the DM's side", |a| a.seat.as_ref().map(|s| s.character.as_deref() == Some("other")).unwrap_or(false));
+        {
+            let w = world.read().unwrap();
+            assert!(w.campaign.character("rook").is_some() && w.campaign.character("other").is_some());
+        }
+        frames(&mut app, "the sheet of Other", |a| a.screen == Screen::Sheet && a.character.as_ref().map(|c| c.id == "other").unwrap_or(false));
+        let mine: Vec<String> = app.my_characters().into_iter().map(|c| c.id).collect();
+        assert_eq!(mine, vec!["rook".to_string(), "other".to_string()], "the list shows every character of the player");
+        assert!(app.draft.ability_method.is_empty());
+
+        // switch back to Rook from the list
+        app.show_my_characters();
+        app.claim_character("rook");
+        frames(&mut app, "Rook's sheet again", |a| a.screen == Screen::Sheet && a.character.as_ref().map(|c| c.id == "rook").unwrap_or(false));
+        assert!(!app.browsing);
+
+        // rebuilding Rook (which resets it) never goes by itself; the button replaces Rook, not adds
+        app.rebuild_character();
+        app.draft.backstory = "A new start".into();
+        pause(&mut app);
+        idle(&mut app);
+        assert!(!app.sends_by_itself());
+        assert_eq!(world.read().unwrap().campaign.character("rook").unwrap().backstory, "Raised by bats, fed by owls");
+        app.upload_draft();
+        frames(&mut app, "the rebuild", |a| a.draft_sending.is_none() && a.draft_made.as_deref() == Some("rook"));
+        {
+            let w = world.read().unwrap();
+            assert_eq!(w.campaign.characters.len(), 2);
+            assert_eq!(w.campaign.character("rook").unwrap().backstory, "A new start");
+        }
+        drop(world);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

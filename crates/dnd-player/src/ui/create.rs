@@ -1,8 +1,9 @@
-//! Character builder. Between sessions a player makes a character here and
-//! sends it to the DM's server; the draft is kept on the device, so it can
-//! be worked on away from the table and uploaded later.
+//! Character builder. Between sessions a player makes a character here; the
+//! draft is kept on the device, so it can be worked on away from the table.
+//! Once it is finished it goes to the DM's server by itself, straight away
+//! when connected or when the device next joins (`PlayerApp::auto_send`).
 
-use crate::app::{PlayerApp, Screen};
+use crate::app::PlayerApp;
 use crate::client::Cmd;
 use crate::theme;
 use dnd_core::api::BuilderOptions;
@@ -15,6 +16,93 @@ const GEAR_KEY: &str = "_gear";
 /// The starting-equipment option chosen for each line of the draft.
 pub fn gear_choices(draft: &Character) -> Vec<usize> {
     draft.custom.get(GEAR_KEY).map(|s| s.split(',').filter_map(|p| p.trim().parse().ok()).collect()).unwrap_or_default()
+}
+
+/// Where the draft notes which of the player's characters it rebuilds: an
+/// upload then replaces that one instead of adding a new character.
+const REBUILDS_KEY: &str = "_rebuilds";
+
+pub fn rebuilds(draft: &Character) -> Option<String> {
+    draft.custom.get(REBUILDS_KEY).filter(|s| !s.is_empty()).cloned()
+}
+
+pub fn set_rebuilds(draft: &mut Character, id: Option<&str>) {
+    match id {
+        Some(id) if !id.is_empty() => {
+            draft.custom.insert(REBUILDS_KEY.into(), id.to_string());
+        }
+        _ => {
+            draft.custom.remove(REBUILDS_KEY);
+        }
+    }
+}
+
+/// Where the draft notes the picks still open (skills, spells, feature
+/// choices) as the builder last showed them: a draft goes to the DM by
+/// itself only once nothing is left to pick.
+const OPEN_KEY: &str = "_open";
+
+/// The picks still open in the draft, e.g. "2 skill(s)", "Fighting Style (1 more)".
+pub fn open_picks(draft: &Character) -> Vec<String> {
+    draft.custom.get(OPEN_KEY).map(|s| s.split(" · ").filter(|p| !p.is_empty()).map(String::from).collect()).unwrap_or_default()
+}
+
+pub(crate) fn set_open_picks(draft: &mut Character, open: &[String]) {
+    if open.is_empty() {
+        draft.custom.remove(OPEN_KEY);
+    } else {
+        let v = open.join(" · ");
+        if draft.custom.get(OPEN_KEY) != Some(&v) {
+            draft.custom.insert(OPEN_KEY.into(), v);
+        }
+    }
+}
+
+/// Where the draft stands with the DM, in one short line and its colour:
+/// shown at the top of the builder and on the list of characters.
+pub fn draft_state(app: &mut PlayerApp, lib: Option<&Library>) -> (String, egui::Color32) {
+    let form = app.upload_form();
+    if app.draft_sending.is_some() {
+        return ("⬆  Sending to the DM…".into(), theme::ORANGE);
+    }
+    if app.draft_sent.as_ref() == Some(&form) && app.draft_made.is_some() {
+        return ("✓  The DM has this character".into(), theme::GOOD);
+    }
+    if app.draft_refused.as_ref() == Some(&form) {
+        return ("✗  The DM's server didn't take it (see the bottom)".into(), theme::BAD);
+    }
+    let problem = match lib {
+        Some(lib) => app.draft_problem_with(lib),
+        None => Some("the campaign's content isn't here yet".to_string()),
+    };
+    if let Some(p) = problem {
+        let mut c = p.chars();
+        let p = c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default();
+        return (format!("Not ready: {p}"), theme::MUTED);
+    }
+    let open = open_picks(&app.draft);
+    if !open.is_empty() {
+        return (format!("Not ready: still to choose {}", open.join(", ")), theme::MUTED);
+    }
+    if app.sends_by_itself() {
+        return ("⬆  Ready: going to the DM in a moment".into(), theme::ORANGE);
+    }
+    let given_by_dm = app.seat.as_ref().map(|s| s.character.is_some() && !s.made_character).unwrap_or(false);
+    let text = if !app.online {
+        "Ready: goes to the DM by itself when you're connected".to_string()
+    } else if app.game_live() {
+        "Ready: kept until the game is over".to_string()
+    } else if given_by_dm {
+        "Ready: the DM gave you your character; ask the DM to make your own".to_string()
+    } else if rebuilds(&app.draft).is_none() && !app.server_keeps_all() {
+        "Ready, but the DM's app is older and would replace your character: update the DM app to keep both".to_string()
+    } else if let Some(id) = rebuilds(&app.draft) {
+        let name = app.my_characters().into_iter().find(|c| c.id == id).map(|c| c.name).unwrap_or(id);
+        format!("Ready: tap Replace at the bottom to update {name}")
+    } else {
+        "Ready".to_string()
+    };
+    (text, theme::MUTED)
 }
 
 fn set_gear_choices(draft: &mut Character, v: &[usize]) {
@@ -31,15 +119,7 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
     egui::TopBottomPanel::top("create_top").frame(egui::Frame::new().fill(theme::BG).inner_margin(egui::Margin { left: 12, right: 12, top: 12 + inset_top as i8, bottom: 12 })).show(ctx, |ui| {
         ui.horizontal(|ui| {
             if ui.button("‹").clicked() {
-                app.save_draft();
-                let has_character = app.seat.as_ref().map(|s| s.character.is_some()).unwrap_or(false);
-                app.screen = if has_character && app.character.is_some() {
-                    Screen::Sheet
-                } else if app.seat.is_some() && app.online {
-                    Screen::Pick
-                } else {
-                    Screen::Connect
-                };
+                app.leave_builder();
             }
             ui.heading(theme::accent("Make your character"));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -47,7 +127,15 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
                 ui.label(egui::RichText::new(dot.0).color(dot.1));
             });
         });
-        ui.label(theme::muted(format!("Level {level} · saved on this device as you go")));
+        let saved = if app.draft == app.draft_saved { "✓ saved on this phone" } else { "saving…" };
+        ui.label(theme::muted(format!("Level {level} · {saved}")));
+        let lib = app.builder_lib.take();
+        let (state, colour) = draft_state(app, lib.as_ref());
+        app.builder_lib = lib;
+        let r = ui.add(egui::Label::new(egui::RichText::new(state).color(colour)).wrap().sense(egui::Sense::click()));
+        if r.clicked() {
+            app.ui_state.scroll_to_dm = true;
+        }
     });
     egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin { left: 14, right: 0, top: 10, bottom: 14 + inset_bottom as i8 })).show(ctx, |ui| {
         // borrow the options out of the app while the form edits the draft
@@ -666,6 +754,13 @@ fn form(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, lib: &Lib
 
     // ------------------------------------------------------------ spells
     let spells_open = crate::ui::spells::builder_section(ui, lib, &mut app.draft, &sheet, &mut app.ui_state.spell_open, free);
+    let mut open: Vec<String> = Vec::new();
+    if skills_short > 0 {
+        open.push(format!("{skills_short} skill(s)"));
+    }
+    open.extend(spells_open.iter().map(|s| format!("spells: {s}")));
+    open.extend(choices_open.iter().cloned());
+    set_open_picks(&mut app.draft, &open);
 
     // ------------------------------------------------------------ story
     theme::section(ui, "About (optional)");
@@ -688,8 +783,11 @@ fn form(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, lib: &Lib
         theme::tile(ui, w, "Speed", &sheet.speed.to_string(), "ft.");
     });
 
-    // ------------------------------------------------------------ send
-    theme::section(ui, "Send to the DM");
+    // ------------------------------------------------------------ the DM's copy
+    theme::section(ui, "The DM's copy");
+    if std::mem::take(&mut app.ui_state.scroll_to_dm) {
+        ui.scroll_to_cursor(Some(egui::Align::TOP));
+    }
     let mut problems: Vec<String> = Vec::new();
     if app.draft.name.trim().is_empty() {
         problems.push("Give your character a name".into());
@@ -711,6 +809,12 @@ fn form(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, lib: &Lib
             problems.push(format!("Level {} improvement: use both points or take a feat", a.level));
         }
     }
+    // the server's own check, for anything the list above doesn't cover
+    if problems.is_empty() {
+        if let Some(p) = app.draft_problem_with(lib) {
+            problems.push(p);
+        }
+    }
     for p in &problems {
         ui.colored_label(theme::BAD, format!("• {p}"));
     }
@@ -729,24 +833,49 @@ fn form(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, lib: &Lib
         }
     }
     let given_by_dm = app.seat.as_ref().map(|s| s.character.is_some() && !s.made_character).unwrap_or(false);
-    if !app.online {
-        ui.label(theme::muted("Not connected. The draft is saved on this device; connect to the DM before the game starts to send it."));
+    let form = app.upload_form();
+    let with_dm = app.draft_sent.as_ref() == Some(&form) && app.draft_made.is_some();
+    let refused = app.draft_refused.as_ref() == Some(&form);
+    let by_itself = app.sends_by_itself();
+    let complete = problems.is_empty() && open.is_empty();
+    // one plain line on where the character stands with the DM
+    if !problems.is_empty() {
+        ui.label(theme::muted("It goes to the DM by itself once the points above are done."));
+    } else if !open.is_empty() && !with_dm && app.draft_sending.is_none() {
+        ui.label(theme::muted("It goes to the DM by itself once everything above is chosen."));
+    } else if !app.online {
+        ui.label(theme::muted("Finished. Not connected: it is saved on this device and goes to the DM by itself when you join, before the game starts."));
     } else if app.game_live() {
         ui.label(theme::muted("The game has started, so the DM hands out characters now. Your draft is kept for next time."));
     } else if given_by_dm {
         ui.label(theme::muted("The DM gave you the character you have. Ask the DM if you would rather play this one."));
-    } else if let Some(old) = &replacing {
+    } else if app.draft_sending.is_some() || app.busy {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label(theme::muted("Sending to the DM…"));
+        });
+    } else if with_dm {
+        ui.colored_label(theme::GOOD, "✓ The DM has this character. Changes you make here go to the DM too.");
+    } else if refused {
+        ui.colored_label(theme::BAD, "The DM's server didn't take it (see above). Change something and it is sent again.");
+    } else if by_itself {
+        ui.label(theme::muted("Finished: it goes to the DM in a moment."));
+    }
+    // rebuilding a character made earlier resets it, so that stays a choice
+    let replacing = replacing.filter(|_| !by_itself && app.can_create() && problems.is_empty() && !refused);
+    // a player who doesn't want to pick everything can still send it now
+    let send_as_is = by_itself && problems.is_empty() && !complete && !with_dm && !refused;
+    if let Some(old) = &replacing {
         ui.label(theme::muted(format!("This replaces {old}, the character you made before: it starts fresh with its starting gear and full health.")));
     }
     ui.add_space(4.0);
     let mut start_over = false;
     ui.horizontal(|ui| {
-        let label = if replacing.is_some() { "⬆  Replace my character" } else { "⬆  Send to the DM" };
-        if ui.add_enabled(problems.is_empty() && app.can_create() && !app.busy, theme::primary(label)).clicked() {
+        if replacing.is_some() && ui.add_enabled(!app.busy && app.draft_sending.is_none(), theme::primary("⬆  Replace my character")).clicked() {
             app.upload_draft();
         }
-        if app.busy {
-            ui.spinner();
+        if send_as_is && ui.add_enabled(!app.busy && app.draft_sending.is_none(), egui::Button::new("Send it as it is")).clicked() {
+            app.upload_draft();
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             start_over = ui.button("Start over").clicked();

@@ -17,7 +17,10 @@ pub enum Cmd {
     /// Ask to play this character (only works when the DM allows picking).
     Claim(String),
     /// Upload a character the player built; it becomes this device's character.
-    Create { character: Box<Character>, gear: Vec<usize> },
+    /// Upload a built character. `add` keeps the player's other characters
+    /// (`replace` names the one to update); without it the server replaces
+    /// the character this device made, as older apps did.
+    Create { character: Box<Character>, gear: Vec<usize>, add: bool, replace: Option<String> },
     /// Ask the server to roll this player's ability scores.
     RollAbilities,
     /// Stop following a character (the DM took it away).
@@ -346,9 +349,9 @@ impl Client {
                                 Err(e) => w.send(Evt::Error(format!("roll: {e}"))),
                             }
                         }
-                        Cmd::Create { character, gear } => {
+                        Cmd::Create { character, gear, add, replace } => {
                             w.send(Evt::Busy(true));
-                            let req = CreateReq { device_id: w.device_id.clone(), character: *character, gear };
+                            let req = CreateReq { device_id: w.device_id.clone(), character: *character, gear, add, replace };
                             match w.post::<Seat>("/api/player/characters", &req) {
                                 Ok(seat) => w.send(Evt::Created(seat)),
                                 Err(e) => w.send(Evt::CreateFailed(format!("{e}"))),

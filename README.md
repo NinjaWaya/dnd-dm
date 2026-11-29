@@ -156,10 +156,14 @@ screenshot switches (see [docs/DEVELOPING.md](docs/DEVELOPING.md)).
   the (i) icons once players know the rules.
 - **Several games**: one entry per DM and campaign, each with its own
   character, name, join code and offline copy.
+- **All your characters**: every character you made in a game stays in your
+  list (tap your name on the sheet). Switch between them before the game
+  starts; a new one is added, never swapped for the old.
 - **Build before the game**: the standard content is packed into the app, so
   the character builder works on first start, before any DM has been found.
-  The draft stays on the phone and can be sent to whichever game is joined
-  next. Species,
+  The draft stays on the phone; once it is complete it goes to the DM by
+  itself, straight away when connected or as soon as the phone joins a game
+  (before it starts). There is no send button. Species,
   class, subclass, background, ability scores, skills, class choices, feats,
   starting gear, spells and personality suggestions are all there.
 - **Offline is read-only**: with the DM's server out of reach the app shows

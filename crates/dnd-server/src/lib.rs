@@ -288,11 +288,15 @@ async fn characters(State(st): State<AppState>) -> Json<Vec<CharListed>> {
             .characters
             .iter()
             .map(|c| {
-                let s = dnd_core::derive(c, &w.library);
-                CharListed { id: c.id.clone(), name: c.name.clone(), player: c.player.clone(), level: s.level, class_line: s.class_line }
+                listed(c, &w.library)
             })
             .collect(),
     )
+}
+
+fn listed(c: &Character, lib: &dnd_core::Library) -> CharListed {
+    let s = dnd_core::derive(c, lib);
+    CharListed { id: c.id.clone(), name: c.name.clone(), player: c.player.clone(), level: s.level, class_line: s.class_line }
 }
 
 async fn character_get(State(st): State<AppState>, Path(id): Path<String>, headers: HeaderMap, Query(q): Query<HashMap<String, String>>) -> Response {
@@ -610,10 +614,9 @@ fn seat_of(w: &World, device_id: &str) -> Seat {
     let name = w.campaign.device(device_id).map(|d| d.name.clone()).unwrap_or_default();
     let ch = w.campaign.device_character(device_id);
     let dev = w.campaign.device(device_id);
-    let made = match (dev, ch) {
-        (Some(d), Some(c)) => !d.made.is_empty() && d.made == c.id,
-        _ => false,
-    };
+    let made = ch.map(|c| w.campaign.device_made(device_id, &c.id)).unwrap_or(false);
+    let mine: Vec<CharListed> = w.campaign.device_characters(device_id).into_iter().map(|c| listed(c, &w.library)).collect();
+    let made_ids: Vec<String> = mine.iter().filter(|c| w.campaign.device_made(device_id, &c.id)).map(|c| c.id.clone()).collect();
     Seat {
         device_id: device_id.to_string(),
         name,
@@ -626,6 +629,8 @@ fn seat_of(w: &World, device_id: &str) -> Seat {
         rolled: dev.map(|d| d.rolled.clone()).unwrap_or_default(),
         start_level: w.campaign.settings.player_start_level.clamp(1, 20),
         allow_rule_breaks: w.campaign.settings.allow_rule_breaks || ch.map(|c| c.allow_rule_breaks).unwrap_or(false),
+        mine,
+        made: made_ids,
     }
 }
 
@@ -679,11 +684,13 @@ async fn player_claim(
     if w.campaign.device(&req.device_id).is_none() {
         return err(StatusCode::NOT_FOUND, "register first");
     }
-    if !w.campaign.settings.players_choose_character {
-        return err(StatusCode::FORBIDDEN, "the DM assigns characters in this campaign");
-    }
     if w.campaign.character(&req.character).is_none() {
         return err(StatusCode::NOT_FOUND, "no such character");
+    }
+    // between sessions a player may switch between their own characters
+    let own = w.campaign.device_characters(&req.device_id).iter().any(|c| c.id == req.character);
+    if !w.campaign.settings.players_choose_character && !(own && !w.campaign.settings.game_live) {
+        return err(StatusCode::FORBIDDEN, if own { "the game has started; ask the DM to switch your character" } else { "the DM assigns characters in this campaign" });
     }
     if w.campaign.devices.iter().any(|d| d.id != req.device_id && d.character == req.character) {
         return err(StatusCode::CONFLICT, "someone else is already playing that character");
@@ -916,10 +923,21 @@ async fn player_character_create(
     }
     let dev = w.campaign.device(&req.device_id).cloned().unwrap_or_default();
     // a player may rebuild the character they made, but not swap out one the DM gave them
-    let replacing = match w.campaign.device_character(&req.device_id).map(|c| c.id.clone()) {
-        Some(id) if id == dev.made => Some(id),
-        Some(_) => return err(StatusCode::CONFLICT, "the DM gave you this character; ask the DM if you want to make your own"),
-        None => None,
+    let playing = w.campaign.device_character(&req.device_id).map(|c| c.id.clone());
+    if let Some(id) = &playing {
+        if !w.campaign.device_made(&req.device_id, id) {
+            return err(StatusCode::CONFLICT, "the DM gave you this character; ask the DM if you want to make your own");
+        }
+    }
+    let replacing = if req.add {
+        // newer apps keep every character: replace only the one named, if it is the player's own
+        match req.replace.as_deref() {
+            Some(id) if w.campaign.device_made(&req.device_id, id) && w.campaign.character(id).is_some() => Some(id.to_string()),
+            Some(_) => return err(StatusCode::CONFLICT, "you can only update a character you made"),
+            None => None,
+        }
+    } else {
+        playing.filter(|id| *id == dev.made)
     };
     if replacing.is_none() && w.campaign.characters.len() >= 200 {
         return err(StatusCode::CONFLICT, "this campaign is full of characters; ask the DM");
@@ -943,13 +961,31 @@ async fn player_character_create(
     let (id, name) = (ch.id.clone(), ch.name.clone());
     if let Some(old) = &replacing {
         w.campaign.characters.retain(|c| c.id != *old);
-        w.campaign.log(format!("'{player}' rebuilt their character as {name}"));
+        // the app sends each pause in the builder: one log line for a run of updates
+        let text = format!("'{player}' updated their character {name}");
+        if w.campaign.log.last().map(|l| l.text == text).unwrap_or(false) {
+            w.campaign.log.pop();
+        }
+        w.campaign.log(text);
     } else {
         w.campaign.log(format!("'{player}' made the character {name}"));
     }
     w.campaign.characters.push(ch);
-    w.campaign.assign_device(&req.device_id, Some(&id));
+    // an update under the same name: the device plays it already (and the log says so)
+    if replacing.as_deref() != Some(id.as_str()) {
+        w.campaign.assign_device(&req.device_id, Some(&id));
+    }
     if let Some(d) = w.campaign.devices.iter_mut().find(|d| d.id == req.device_id) {
+        if d.made_all.is_empty() && !d.made.is_empty() && d.made != id {
+            // made before the list existed
+            d.made_all.push(d.made.clone());
+        }
+        if let Some(old) = &replacing {
+            d.made_all.retain(|m| m != old);
+        }
+        if !d.made_all.contains(&id) {
+            d.made_all.push(id.clone());
+        }
         d.made = id.clone();
     }
     w.seen(&req.device_id);
