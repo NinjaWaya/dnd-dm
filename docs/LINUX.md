@@ -34,7 +34,10 @@ saves/        campaigns
 ```
 
 Keep the folder together: `dnd-dm` looks for `content/` next to itself. To
-keep the data somewhere else, set `DND_DM_HOME=/path/to/folder`.
+keep the data somewhere else, set `DND_DM_HOME=/path/to/folder`. Running the
+script again rebuilds the folder but keeps its `saves/` and `exports/`;
+`content/`, `homebrew/` and `dnd-dm.toml` are copied fresh from the source
+tree. The `.tar.gz` always has empty `saves/` and `exports/`.
 
 ## Run
 

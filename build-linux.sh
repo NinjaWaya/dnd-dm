@@ -68,6 +68,17 @@ cargo build --release -p dnd-dm -p dnd-player
 arch="$(uname -m)"
 out="dist/dnd-dm-linux-$arch"
 say "Assembling $out"
+# A rebuild keeps the campaigns and exports of a folder that has been played
+# from: they are moved aside, the folder is rebuilt (the archive gets empty
+# saves/ and exports/), then they are moved back.
+keep=""
+trap '[ -n "$keep" ] && [ -d "$keep" ] && echo "build-linux.sh: stopped; your saves/ and exports/ are in $keep" >&2' EXIT
+if [ -d "$out" ]; then
+    keep="$(mktemp -d dist/.keep-XXXXXX)"
+    for d in saves exports; do
+        if [ -d "$out/$d" ]; then mv "$out/$d" "$keep/$d"; fi
+    done
+fi
 rm -rf "$out"
 mkdir -p "$out"
 cp target/release/dnd-dm "$out/dnd-dm"
@@ -79,6 +90,14 @@ mkdir -p "$out/saves" "$out/exports" "$out/docs"
 cp docs/PLAYING.md docs/MAPS.md docs/LINUX.md "$out/docs/" 2>/dev/null || true
 cp LICENSE "$out/" 2>/dev/null || true
 tar -C dist -czf "dist/dnd-dm-linux-$arch.tar.gz" "dnd-dm-linux-$arch"
+if [ -n "$keep" ]; then
+    for d in saves exports; do
+        if [ -d "$keep/$d" ]; then rm -rf "${out:?}/$d"; mv "$keep/$d" "$out/$d"; fi
+    done
+    rmdir "$keep"
+    keep=""
+    echo "  kept saves/ and exports/ from the previous build"
+fi
 
 here="$(cd "$out" && pwd)"
 

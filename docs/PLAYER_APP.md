@@ -1,7 +1,7 @@
 # dnd-player — the character sheet app
 
 One Rust crate (`crates/dnd-player`) that runs on **Android** (NativeActivity,
-no Java) and on **Windows/Linux/macOS** (a phone-sized window, handy for
+plus one small Java class for the file picker) and on **Windows/Linux/macOS** (a phone-sized window, handy for
 testing). It talks to the DM's `dnd-dm` server over Wi-Fi and shares
 `dnd-core` with it, so every number is computed by the same code.
 
@@ -112,16 +112,19 @@ Android, built on Linux (x86_64 or ARM64, no Gradle):
 ./build-android.sh --install    # also adb install on the attached phone
 ```
 
-The app has no Java code, so the script compiles `libdnd_player.so` with the
-system `clang` and `lld` against the NDK's sysroot, then packs and signs the
-APK with `aapt2`, `zipalign` and `apksigner` from the SDK's build-tools.
+The script compiles `libdnd_player.so` with the system `clang` and `lld`
+against the NDK's sysroot, compiles the one Java class (`MainActivity`, which
+opens Android's file picker for homebrew imports) with the JDK's `javac` and
+the SDK's `d8` into `classes.dex`, then packs and signs the APK with `aapt2`,
+`zipalign` and `apksigner` from the SDK's build-tools. A headless JDK has no
+`javac` command but carries the compiler module, which the script uses.
 Package name, SDK levels, version and NDK version are read from
 `android/app/build.gradle.kts`. One-time setup:
 
 ```
 rustup target add aarch64-linux-android
-# clang, lld, llvm, zip, a JDK and adb from the distribution, e.g. Fedora:
-sudo dnf install clang lld llvm zip cpio java-25-openjdk-headless android-tools
+# clang, lld, llvm, zip, python3, a JDK and adb from the distribution, e.g. Fedora:
+sudo dnf install clang lld llvm zip cpio python3 java-25-openjdk-headless android-tools
 
 # SDK pieces from https://dl.google.com/android/repository/ (checksums are in
 # repository2-3.xml there), unpacked under ~/Android/Sdk (or $ANDROID_HOME):
@@ -221,10 +224,17 @@ numbers.
 | `src/ui/sheet.rs` | the live sheet: stats, combat, items, notes, dice |
 | `src/ui/spells.rs` | spells tab and the builder's spell section |
 | `src/ui/map.rs` | the battle map |
-| `android/` | Gradle shell: manifest, icon, no code; `jniLibs/` is filled by cargo-ndk |
+| `src/ui/browse.rs` | Browse: read every race, class, background, feat and spell |
+| `src/ui/shelf.rs` | characters built on this device, and the homebrew list |
+| `src/homebrew.rs` | homebrew TOML kept on the device, added to the builder |
+| `android/` | Gradle shell: manifest, icon and `MainActivity.java`; `jniLibs/` is filled by cargo-ndk |
 
 Android specifics: the app is a `cdylib` named `libdnd_player.so` loaded by
-`android.app.NativeActivity` (`android.app.lib_name = dnd_player`). The
+`MainActivity`, a subclass of `android.app.NativeActivity`
+(`android.app.lib_name = dnd_player`). The Rust side asks for the file picker
+by writing `import.request` into the app's files folder; `MainActivity` sees
+it, opens the picker and copies the picked `.toml` files (or the `.toml`
+files in a `.zip`) into `files/homebrew/`. The
 manifest allows cleartext HTTP because the DM server is plain `http://` on
 the LAN. Known rough edge: Android's software keyboard works with egui but
 some keyboards only deliver Latin characters; the scan button exists so you
