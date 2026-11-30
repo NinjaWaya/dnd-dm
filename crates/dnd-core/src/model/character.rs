@@ -188,6 +188,12 @@ pub struct Character {
     pub flaws: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub backstory: String,
+    /// What the player picked from their background's lists that aren't a
+    /// personality, ideal, bond or flaw, by list name: `"Criminal specialty"
+    /// = "Burglar"`. Kept apart from the backstory, so writing one never
+    /// erases the other.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub background_picks: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub notes: String,
     /// DM-only notes, stripped from player views.

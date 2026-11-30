@@ -37,6 +37,7 @@ description = "Wisdom is your spellcasting ability. After a long rest, prepare W
 
 [[features]]
 name = "Wild Shape"
+action = "action"
 level = 2
 description = "Action: magically take the shape of a beast you have seen, for up to half your druid level in hours. Max CR 1/4 and no flying or swimming speed at 2nd level; CR 1/2 and no flying at 4th; CR 1 at 8th. You use the beast's game statistics but keep your mind, alignment, skills and saving throw proficiencies (using the better bonus); you gain its hit points, and when they drop to 0 you revert, carrying any excess damage over. You can't cast spells in beast form."
 uses = "2"

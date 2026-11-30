@@ -76,6 +76,23 @@ pub fn gear_choices(draft: &Character) -> Vec<usize> {
     draft.custom.get(GEAR_KEY).map(|s| s.split(',').filter_map(|p| p.trim().parse().ok()).collect()).unwrap_or_default()
 }
 
+/// Where the draft keeps the weapon picked for each "a martial weapon" in its
+/// starting equipment ("longsword,,handaxe": blank = not picked yet).
+const WEAPONS_KEY: &str = "_gear_weapons";
+
+/// The weapon picked for each weapon slot of the draft's starting gear, in order.
+pub fn gear_weapons(draft: &Character) -> Vec<String> {
+    draft.custom.get(WEAPONS_KEY).map(|s| s.split(',').map(|p| p.trim().to_string()).collect()).unwrap_or_default()
+}
+
+fn set_gear_weapons(draft: &mut Character, v: &[String]) {
+    if v.iter().all(|w| w.is_empty()) {
+        draft.custom.remove(WEAPONS_KEY);
+    } else {
+        draft.custom.insert(WEAPONS_KEY.into(), v.join(","));
+    }
+}
+
 /// Where the draft notes which of the player's characters it rebuilds: an
 /// upload then replaces that one instead of adding a new character.
 const REBUILDS_KEY: &str = "_rebuilds";
@@ -402,12 +419,37 @@ fn own_key(t: &dnd_core::SuggestionTable) -> String {
 /// player's own text, written into the field the list fills.
 fn suggestion_card(ui: &mut egui::Ui, draft: &mut Character, t: &dnd_core::SuggestionTable) {
     let key = own_key(t);
-    let own: Option<String> = draft.custom.get(&key).cloned();
+    // a list meant for the backstory keeps its pick apart from the backstory text
+    let apart = builder::kept_apart(&t.fills);
+    if apart && !draft.background_picks.contains_key(&t.name) {
+        // an older draft with the idea inside the backstory: move it out
+        if let Some(line) = builder::picked_suggestion(draft, &t.fills, &t.options).cloned() {
+            builder::pick_suggestion(draft, &t.fills, &t.options, &[], &line);
+            draft.background_picks.insert(t.name.clone(), line);
+        }
+    }
+    let own: Option<String> = if apart {
+        draft.custom.get(&key).map(|_| draft.background_picks.get(&t.name).cloned().unwrap_or_default())
+    } else {
+        draft.custom.get(&key).cloned()
+    };
     let own_text = own.clone().unwrap_or_default();
-    let picked = builder::picked_suggestion(draft, &t.fills, &t.options).cloned();
+    let picked = if apart {
+        draft.background_picks.get(&t.name).filter(|_| own.is_none()).and_then(|p| t.options.iter().find(|o| *o == p)).cloned()
+    } else {
+        builder::picked_suggestion(draft, &t.fills, &t.options).cloned()
+    };
     // choosing an idea (or nothing): the player's own text goes
     let choose = |draft: &mut Character, line: &str| {
-        builder::pick_suggestion(draft, &t.fills, &t.options, &[own_text.as_str()], line);
+        if apart {
+            if line.is_empty() {
+                draft.background_picks.remove(&t.name);
+            } else {
+                draft.background_picks.insert(t.name.clone(), line.to_string());
+            }
+        } else {
+            builder::pick_suggestion(draft, &t.fills, &t.options, &[own_text.as_str()], line);
+        }
         draft.custom.remove(&key);
     };
     theme::card().show(ui, |ui| {
@@ -418,7 +460,9 @@ fn suggestion_card(ui: &mut egui::Ui, draft: &mut Character, t: &dnd_core::Sugge
                 room.limit(ui);
                 ui.label(theme::accent(&t.name).strong());
                 let target = builder::suggestion_field_label(&t.fills);
-                if !target.is_empty() {
+                if apart {
+                    ui.label(theme::muted("pick one · kept with your background, apart from your backstory").small());
+                } else if !target.is_empty() {
                     ui.label(theme::muted(format!("goes in {target} · pick one")).small());
                 }
             });
@@ -454,7 +498,12 @@ fn suggestion_card(ui: &mut egui::Ui, draft: &mut Character, t: &dnd_core::Sugge
             let mut text = own_text.clone();
             let hint = format!("Your own {}", t.name.to_lowercase());
             if ui.add(crate::theme::line_edit(&mut text).hint_text(hint).char_limit(200).desired_width(f32::INFINITY)).changed() {
-                set_own_line(draft, &t.fills, &own_text, &text);
+                if apart {
+                    // their own words are the pick; the key only marks "writing my own"
+                    draft.background_picks.insert(t.name.clone(), text.clone());
+                } else {
+                    set_own_line(draft, &t.fills, &own_text, &text);
+                }
                 draft.custom.insert(key.clone(), text);
             }
         }
@@ -547,6 +596,12 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
             }
         }
     });
+}
+
+/// "A martial weapon" from "a martial weapon".
+fn capitalise(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
 }
 
 /// Show another builder tab, from its top.
@@ -1231,6 +1286,7 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
 
     // ------------------------------------------------------------ gear (Gear tab)
     let ui = sect(page, &mut hidden, tab == CreateTab::Gear);
+    let mut weapons_open = 0usize;
     if class.is_none() {
         ui.add_space(8.0);
         ui.label(theme::muted("Pick a class first: your starting gear comes from your class and background."));
@@ -1279,7 +1335,63 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
             if choices != before || gear_choices(&app.draft).len() != lines.len() {
                 set_gear_choices(&mut app.draft, &choices);
             }
+
+            // "a martial weapon" and the like: the player picks which one
+            let slots = builder::weapon_slots(&lines, &choices, &opts.items);
+            let mut picks = gear_weapons(&app.draft);
+            picks.resize(slots.len(), String::new());
+            // a pick that no longer fits its slot (another option or class) goes
+            for (p, slot) in picks.iter_mut().zip(&slots) {
+                if !p.is_empty() && !lib.items.get(p.as_str()).map(|i| slot.fits(i)).unwrap_or(false) {
+                    p.clear();
+                }
+            }
+            if !slots.is_empty() {
+                theme::section(ui, "Your weapons");
+                ui.label(theme::muted("Your gear lets you choose these weapons. They are ready in your hands at the start of the game.").small());
+                theme::card().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    for (i, slot) in slots.iter().enumerate() {
+                        let options = builder::weapon_options(lib, slot);
+                        let cur = picks[i].clone();
+                        let shown = options.iter().find(|o| o.id == cur).map(|o| o.name.clone()).unwrap_or_else(|| "Choose a weapon…".into());
+                        let same = slots.iter().filter(|s| *s == slot).count();
+                        let nth = slots[..=i].iter().filter(|s| *s == slot).count();
+                        let label = if same > 1 { format!("{} ({nth} of {same})", capitalise(&slot.describe())) } else { capitalise(&slot.describe()) };
+                        ui.add_space(4.0);
+                        ui.label(theme::muted(label).small());
+                        ui.horizontal(|ui| {
+                            egui::ComboBox::from_id_salt(("gear_weapon", i)).selected_text(shown).width(ui.available_width().min(260.0)).height(420.0).show_ui(ui, |ui| {
+                                if ui.selectable_label(cur.is_empty(), "— none yet —").clicked() {
+                                    picks[i].clear();
+                                }
+                                for o in &options {
+                                    let w = o.weapon.as_ref();
+                                    let text = format!("{}  ·  {}", o.name, w.map(|w| format!("{} {}", w.damage, w.damage_type)).unwrap_or_default());
+                                    if ui.selectable_label(cur == o.id, text).clicked() {
+                                        picks[i] = o.id.clone();
+                                    }
+                                }
+                            });
+                            if !cur.is_empty() {
+                                dnd_mapview::help::entry(ui, lib, dnd_core::Kind::Item, &cur);
+                            }
+                        });
+                    }
+                });
+                weapons_open = picks.iter().filter(|p| p.is_empty()).count();
+                if weapons_open > 0 {
+                    ui.label(theme::muted(format!("{weapons_open} weapon(s) still to choose.")).small());
+                }
+            }
+            if picks != gear_weapons(&app.draft) {
+                set_gear_weapons(&mut app.draft, &picks);
+            }
         }
+    }
+    st.open[ix(CreateTab::Gear)] += weapons_open;
+    if weapons_open > 0 {
+        todo.push((Some(CreateTab::Gear), format!("{weapons_open} weapon(s) to choose")));
     }
 
     // ------------------------------------------------------------ spells (Spells tab)
@@ -1314,6 +1426,9 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
         todo.push((Some(CreateTab::Stats), format!("{improvements_open} improvement(s) (the DM can add them later)")));
     }
     let mut open: Vec<String> = Vec::new();
+    if weapons_open > 0 {
+        open.push(format!("{weapons_open} weapon(s)"));
+    }
     if skills_short > 0 {
         open.push(format!("{skills_short} skill(s)"));
     }
@@ -1391,7 +1506,7 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
     st.done[ix(CreateTab::Class)] = class.is_some() && st.open[ix(CreateTab::Class)] == 0;
     st.done[ix(CreateTab::Stats)] = st.open[ix(CreateTab::Stats)] == 0;
     st.done[ix(CreateTab::Spells)] = st.open[ix(CreateTab::Spells)] == 0;
-    st.done[ix(CreateTab::Gear)] = class.is_some();
+    st.done[ix(CreateTab::Gear)] = class.is_some() && st.open[ix(CreateTab::Gear)] == 0;
     if st != app.ui_state.create_status {
         app.ui_state.create_status = st.clone();
         page.ctx().request_repaint();
@@ -1401,12 +1516,29 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
     // ------------------------------------------------------------ summary (Finish tab)
     let ui = sect(page, &mut hidden, tab == CreateTab::Finish);
     theme::section(ui, &format!("At level {level}"));
+    // with the starting gear they picked, equipped as it will be at the start of the game
+    let geared: Sheet = match class {
+        Some(c) => {
+            let mut ch = app.draft.clone();
+            let lines = builder::gear_lines(c, background);
+            let (inv, _) = builder::starting_gear(&lines, &gear_choices(&app.draft), &opts.items);
+            ch.inventory = inv;
+            let _ = builder::swap_in_weapons(lib, &mut ch.inventory, &builder::weapon_slots(&lines, &gear_choices(&app.draft), &opts.items), &gear_weapons(&app.draft));
+            builder::equip_starting_gear(lib, &mut ch.inventory, 0);
+            dnd_core::derive(&ch, lib)
+        }
+        None => sheet.clone(),
+    };
     ui.horizontal_wrapped(|ui| {
         let w = ((ui.available_width() - 16.0) / 3.0).clamp(84.0, 150.0);
-        theme::tile(ui, w, "Hit points", &sheet.hp_max.to_string(), "");
-        theme::tile(ui, w, "Armor class", &sheet.ac.to_string(), "before armor");
-        theme::tile(ui, w, "Speed", &sheet.speed.to_string(), "ft.");
+        theme::tile(ui, w, "Hit points", &geared.hp_max.to_string(), "");
+        theme::tile(ui, w, "Armor class", &geared.ac.to_string(), if class.is_some() { "with your gear" } else { "before armor" });
+        theme::tile(ui, w, "Speed", &geared.speed.to_string(), "ft.");
     });
+    if !geared.attacks.is_empty() {
+        let weapons: Vec<String> = geared.attacks.iter().map(|a| format!("{} {} ({} {})", a.name, super::bonus(a.bonus), a.damage, a.damage_type)).collect();
+        ui.add(egui::Label::new(theme::muted(format!("Weapons ready: {}", weapons.join(" · "))).small()).wrap());
+    }
     // who the character is, in a few lines
     theme::card().show(ui, |ui| {
         ui.set_width(ui.available_width());
@@ -1422,6 +1554,15 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
                 ui.label(theme::muted(what));
                 ui.label(egui::RichText::new(v.unwrap_or_else(|| "not chosen".into())).strong());
             });
+        }
+        // picks from the background's own lists (a criminal's specialty)
+        for t in background.map(|b| b.suggestions.as_slice()).unwrap_or(&[]).iter().filter(|t| builder::kept_apart(&t.fills)) {
+            if let Some(v) = app.draft.background_picks.get(&t.name).filter(|v| !v.trim().is_empty()) {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(theme::muted(&t.name));
+                    ui.label(egui::RichText::new(v).strong());
+                });
+            }
         }
         let scores: Vec<String> = ABILITY_KEYS.iter().map(|k| format!("{} {}", k.to_uppercase(), sheet.abilities.get(k).unwrap_or(10))).collect();
         ui.label(theme::muted(scores.join(" · ")).small());
@@ -1547,16 +1688,15 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
 mod suggestion_tests {
     use super::*;
 
-    fn table() -> dnd_core::SuggestionTable {
-        dnd_core::SuggestionTable { name: "Origin".into(), fills: "backstory".into(), pick: 2, options: vec!["Forester".into(), "Trapper".into()] }
+    fn table(fills: &str) -> dnd_core::SuggestionTable {
+        dnd_core::SuggestionTable { name: "Origin".into(), fills: fills.into(), pick: 2, options: vec!["Forester".into(), "Trapper".into()] }
     }
 
     /// Draw the card; the labels and places of what it shows.
-    fn draw(ctx: &egui::Context, draft: &mut Character, events: Vec<egui::Event>) -> Vec<(String, egui::Pos2)> {
+    fn draw(ctx: &egui::Context, draft: &mut Character, t: &dnd_core::SuggestionTable, events: Vec<egui::Event>) -> Vec<(String, egui::Pos2)> {
         let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(420.0, 900.0))), events, ..Default::default() };
-        let t = table();
         let out = ctx.run(input, |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| suggestion_card(ui, draft, &t));
+            egui::CentralPanel::default().show(ctx, |ui| suggestion_card(ui, draft, t));
         });
         let mut found = Vec::new();
         if let Some(update) = out.platform_output.accesskit_update {
@@ -1570,37 +1710,73 @@ mod suggestion_tests {
         found
     }
 
-    fn tap(ctx: &egui::Context, draft: &mut Character, label: &str) {
-        let shown = draw(ctx, draft, vec![]);
+    fn tap(ctx: &egui::Context, draft: &mut Character, t: &dnd_core::SuggestionTable, label: &str) {
+        let shown = draw(ctx, draft, t, vec![]);
         let p = shown.iter().find(|(l, _)| l.contains(label)).unwrap_or_else(|| panic!("no '{label}' in {shown:?}")).1;
         let button = |pressed| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
-        draw(ctx, draft, vec![egui::Event::PointerMoved(p), button(true)]);
-        draw(ctx, draft, vec![button(false)]);
-        draw(ctx, draft, vec![egui::Event::PointerGone]);
+        draw(ctx, draft, t, vec![egui::Event::PointerMoved(p), button(true)]);
+        draw(ctx, draft, t, vec![button(false)]);
+        draw(ctx, draft, t, vec![egui::Event::PointerGone]);
     }
 
-    #[test]
-    fn origin_takes_one_idea_or_the_players_own() {
-        let ctx = egui::Context::default();
-        ctx.enable_accesskit();
-        let mut draft = Character::default();
-        draft.backstory = "Born in a storm".into();
-        tap(&ctx, &mut draft, "Forester");
-        tap(&ctx, &mut draft, "Trapper");
-        assert_eq!(draft.backstory, "Born in a storm\nTrapper", "even with pick = 2 in the file, one idea at a time");
-        tap(&ctx, &mut draft, "Write your own");
-        assert_eq!(draft.backstory, "Born in a storm", "writing your own clears the idea");
-        // type into the box that opened
-        let shown = draw(&ctx, &mut draft, vec![]);
+    /// Tap into the text box under "Write your own" and type.
+    fn type_own(ctx: &egui::Context, draft: &mut Character, t: &dnd_core::SuggestionTable, text: &str) {
+        let shown = draw(ctx, draft, t, vec![]);
         // the box sits just under the "Write your own" button
         let p = shown.iter().find(|(l, _)| l.contains("Write your own")).map(|x| egui::pos2(200.0, x.1.y + 46.0));
         let p = p.unwrap_or_else(|| panic!("no text box in {shown:?}"));
         let button = |pressed| egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
-        draw(&ctx, &mut draft, vec![egui::Event::PointerMoved(p), button(true)]);
-        draw(&ctx, &mut draft, vec![button(false)]);
-        draw(&ctx, &mut draft, vec![egui::Event::Text("Raised by wolves".into())]);
-        assert_eq!(draft.backstory, "Born in a storm\nRaised by wolves");
-        tap(&ctx, &mut draft, "Forester");
-        assert_eq!(draft.backstory, "Born in a storm\nForester", "an idea replaces their own text");
+        draw(ctx, draft, t, vec![egui::Event::PointerMoved(p), button(true)]);
+        draw(ctx, draft, t, vec![button(false)]);
+        draw(ctx, draft, t, vec![egui::Event::Text(text.into())]);
+    }
+
+    #[test]
+    fn a_list_for_a_text_field_writes_one_idea_or_the_players_own_into_it() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let t = table("flaws");
+        let mut draft = Character::default();
+        draft.flaws = "Born in a storm".into();
+        tap(&ctx, &mut draft, &t, "Forester");
+        tap(&ctx, &mut draft, &t, "Trapper");
+        assert_eq!(draft.flaws, "Born in a storm\nTrapper", "even with pick = 2 in the file, one idea at a time");
+        tap(&ctx, &mut draft, &t, "Write your own");
+        assert_eq!(draft.flaws, "Born in a storm", "writing your own clears the idea");
+        type_own(&ctx, &mut draft, &t, "Raised by wolves");
+        assert_eq!(draft.flaws, "Born in a storm\nRaised by wolves");
+        tap(&ctx, &mut draft, &t, "Forester");
+        assert_eq!(draft.flaws, "Born in a storm\nForester", "an idea replaces their own text");
+    }
+
+    #[test]
+    fn a_list_for_the_backstory_keeps_its_pick_apart_from_the_backstory() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let t = table("backstory");
+        let mut draft = Character::default();
+        draft.backstory = "Born in a storm".into();
+        tap(&ctx, &mut draft, &t, "Forester");
+        tap(&ctx, &mut draft, &t, "Trapper");
+        assert_eq!(draft.backstory, "Born in a storm", "the backstory is the player's alone");
+        assert_eq!(draft.background_picks.get("Origin").map(|s| s.as_str()), Some("Trapper"));
+        // the player writes their backstory: the pick stays
+        draft.backstory = "Grew up on the moors, left after the flood.".into();
+        draw(&ctx, &mut draft, &t, vec![]);
+        assert_eq!(draft.background_picks.get("Origin").map(|s| s.as_str()), Some("Trapper"));
+        tap(&ctx, &mut draft, &t, "Write your own");
+        type_own(&ctx, &mut draft, &t, "Raised by wolves");
+        assert_eq!(draft.background_picks.get("Origin").map(|s| s.as_str()), Some("Raised by wolves"));
+        assert_eq!(draft.backstory, "Grew up on the moors, left after the flood.");
+        tap(&ctx, &mut draft, &t, "Forester");
+        assert_eq!(draft.background_picks.get("Origin").map(|s| s.as_str()), Some("Forester"), "an idea replaces their own text");
+        tap(&ctx, &mut draft, &t, "Forester");
+        assert!(!draft.background_picks.contains_key("Origin"), "tapped again: cleared");
+        // an older draft with the idea inside the backstory: moved out
+        let mut old = Character::default();
+        old.backstory = "Born in a storm\nTrapper".into();
+        draw(&ctx, &mut old, &t, vec![]);
+        assert_eq!(old.backstory, "Born in a storm");
+        assert_eq!(old.background_picks.get("Origin").map(|s| s.as_str()), Some("Trapper"));
     }
 }

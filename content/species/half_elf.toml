@@ -19,6 +19,7 @@ choose = "2"
 
 [[traits]]
 name = "Fey Ancestry"
+action = "passive"
 description = "You have advantage on saving throws against being charmed, and magic can't put you to sleep."
 modifiers = [{ target = "save.all", op = "advantage", note = "vs. being charmed" }]
 

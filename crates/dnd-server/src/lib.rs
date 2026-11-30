@@ -946,6 +946,7 @@ async fn player_character_create(
         start_level: w.campaign.settings.player_start_level,
         rolled: &dev.rolled,
         gear: &req.gear,
+        weapons: &req.weapons,
         replacing: replacing.as_deref(),
     };
     let mut ch = match dnd_core::builder::prepare_player_character(&w.library, &w.campaign, &player, &req.character, &cx) {

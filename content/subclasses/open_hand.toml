@@ -5,11 +5,13 @@ description = "Monks of the Way of the Open Hand are the ultimate masters of mar
 
 [[features]]
 name = "Open Hand Technique"
+action = "passive"
 level = 3
 description = "Whenever you hit a creature with a Flurry of Blows attack, impose one effect: it makes a Dexterity save or is knocked prone; it makes a Strength save or is pushed up to 15 feet away; or it can't take reactions until the end of your next turn."
 
 [[features]]
 name = "Wholeness of Body"
+action = "action"
 level = 6
 description = "Action: regain hit points equal to three times your monk level."
 uses = "1"
@@ -22,5 +24,6 @@ description = "At the end of a long rest you gain the effect of a sanctuary spel
 
 [[features]]
 name = "Quivering Palm"
+action = "action"
 level = 17
 description = "When you hit a creature with an unarmed strike, spend 3 ki to set up lethal vibrations that last a number of days equal to your monk level. Later, as an action, end them: the creature makes a Constitution save, dropping to 0 hit points on a failure or taking 10d10 necrotic damage on a success. Only one creature at a time."

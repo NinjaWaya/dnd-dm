@@ -88,6 +88,14 @@ pub fn suggestion_field<'a>(ch: &'a mut Character, fills: &str) -> Option<&'a mu
     })
 }
 
+/// A background list whose pick is kept in `Character.background_picks`
+/// under the list's name instead of in a text field: the ones meant for the
+/// backstory (a criminal's specialty, an outlander's origin), so the player
+/// can write a backstory without losing the pick.
+pub fn kept_apart(fills: &str) -> bool {
+    fills == "backstory"
+}
+
 /// Friendly name of a suggestion target field.
 pub fn suggestion_field_label(fills: &str) -> &'static str {
     match fills {
@@ -144,6 +152,114 @@ pub fn pick_suggestion(ch: &mut Character, fills: &str, options: &[String], also
 /// The line of this table the field holds now, if any.
 pub fn picked_suggestion<'a>(ch: &Character, fills: &str, options: &'a [String]) -> Option<&'a String> {
     options.iter().find(|o| has_suggestion(ch, fills, o))
+}
+
+/// A starting-equipment entry that names a kind of weapon rather than one
+/// weapon ("a martial weapon", "two simple melee weapons"): the player picks
+/// which one. Its words as the content has them (also the free-text item's
+/// name until picked), and the category and kind a pick must have.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WeaponSlot {
+    pub text: String,
+    /// `simple` or `martial`; `None` for any.
+    pub category: Option<String>,
+    /// `melee` or `ranged`; `None` for either.
+    pub kind: Option<String>,
+}
+
+impl WeaponSlot {
+    /// "a martial weapon", "a simple melee weapon", "a weapon".
+    pub fn describe(&self) -> String {
+        let words: Vec<&str> = [self.category.as_deref(), self.kind.as_deref(), Some("weapon")].into_iter().flatten().collect();
+        a_or_an(&words.join(" "))
+    }
+
+    /// Whether a library item is a weapon this entry allows.
+    pub fn fits(&self, item: &Item) -> bool {
+        let Some(w) = &item.weapon else { return false };
+        !item.hidden && self.category.as_ref().map(|c| w.category.eq_ignore_ascii_case(c)).unwrap_or(true) && self.kind.as_ref().map(|k| w.kind.eq_ignore_ascii_case(k)).unwrap_or(true)
+    }
+}
+
+/// The words of a free-text starting item as a kind of weapon, if they are one.
+pub fn weapon_slot(text: &str) -> Option<WeaponSlot> {
+    let t = text.trim().to_lowercase();
+    if !t.contains("weapon") {
+        return None;
+    }
+    let category = ["martial", "simple"].into_iter().find(|c| t.contains(c)).map(String::from);
+    let kind = ["melee", "ranged"].into_iter().find(|k| t.contains(k)).map(String::from);
+    Some(WeaponSlot { text: text.trim().to_string(), category, kind })
+}
+
+/// One slot per weapon the player picks for the chosen starting equipment,
+/// in order ("two martial weapons" is two slots).
+pub fn weapon_slots(lines: &[String], choices: &[usize], items: &BTreeMap<String, String>) -> Vec<WeaponSlot> {
+    let mut out = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        let options = gear_options(line, items);
+        let Some(opt) = options.get(choices.get(i).copied().unwrap_or(0)).or(options.first()) else { continue };
+        for g in opt.items.iter().filter(|g| g.item.is_none() && g.coins.is_none()) {
+            if let Some(slot) = weapon_slot(&g.text) {
+                out.extend((0..g.qty.max(1)).map(|_| slot.clone()));
+            }
+        }
+    }
+    out
+}
+
+/// The weapons a slot allows, by name.
+pub fn weapon_options<'a>(lib: &'a Library, slot: &WeaponSlot) -> Vec<&'a Item> {
+    let mut v: Vec<&Item> = lib.items.values().filter(|i| slot.fits(i)).collect();
+    v.sort_by(|a, b| a.name.cmp(&b.name));
+    v
+}
+
+/// Put the weapons the player picked (one id per slot, blank = not picked)
+/// in place of the words they stand for: "martial weapon" becomes a
+/// longsword. A pick that isn't that kind of weapon is refused.
+pub fn swap_in_weapons(lib: &Library, inv: &mut Vec<InventoryItem>, slots: &[WeaponSlot], picks: &[String]) -> Result<(), String> {
+    for (slot, id) in slots.iter().zip(picks).filter(|(_, id)| !id.trim().is_empty()) {
+        let item = lib.items.get(id.trim()).filter(|i| slot.fits(i)).ok_or_else(|| format!("'{id}' is not {}", slot.describe()))?;
+        if let Some(n) = inv.iter().position(|x| x.custom && x.item == slot.text) {
+            if inv[n].qty <= 1 {
+                inv.remove(n);
+            } else {
+                inv[n].qty -= 1;
+            }
+        }
+        match inv.iter_mut().find(|x| !x.custom && x.item == item.id) {
+            Some(have) => have.qty += 1,
+            None => inv.push(InventoryItem { item: item.id.clone(), qty: 1, ..Default::default() }),
+        }
+    }
+    Ok(())
+}
+
+/// Starting equipment comes ready to use: from `from` on in the inventory,
+/// every weapon is equipped, and the first body armor and the first shield
+/// unless the character already wears one. Packs, tools and free-text items
+/// are left as they are.
+pub fn equip_starting_gear(lib: &Library, inv: &mut [InventoryItem], from: usize) {
+    let worn = |inv: &[InventoryItem], shield: bool| {
+        inv.iter().any(|i| i.equipped && !i.custom && lib.items.get(&i.item).and_then(|x| x.armor.as_ref()).map(|a| (a.category == "shield") == shield).unwrap_or(false))
+    };
+    for n in from..inv.len() {
+        if inv[n].custom {
+            continue;
+        }
+        let Some(item) = lib.items.get(&inv[n].item) else { continue };
+        let equip = if item.weapon.is_some() {
+            true
+        } else if let Some(a) = &item.armor {
+            !worn(inv, a.category == "shield")
+        } else {
+            false
+        };
+        if equip {
+            inv[n].equipped = true;
+        }
+    }
 }
 
 /// Visible items, id -> name.
@@ -614,6 +730,9 @@ pub struct UploadContext<'a> {
     pub rolled: &'a [i32],
     /// Starting-equipment choice per line, see [`starting_gear`].
     pub gear: &'a [usize],
+    /// The weapon picked for each "a martial weapon" in that equipment, see
+    /// [`weapon_slots`] (blank = not picked: it stays as words).
+    pub weapons: &'a [String],
     /// Id of the character this upload replaces; its id may be reused.
     pub replacing: Option<&'a str>,
 }
@@ -769,8 +888,14 @@ pub fn prepare_player_character(lib: &Library, campaign: &Campaign, player: &str
     }
     ch.expertise = expertise;
     ch.xp = lib.rules.xp_thresholds.get(level as usize - 1).copied().unwrap_or(0);
-    let (inventory, currency) = starting_gear(&gear_lines(class, background), cx.gear, &item_names(lib));
+    let lines = gear_lines(class, background);
+    let names = item_names(lib);
+    let (inventory, currency) = starting_gear(&lines, cx.gear, &names);
     ch.inventory = inventory;
+    // the weapons picked for "a martial weapon" and the like
+    swap_in_weapons(lib, &mut ch.inventory, &weapon_slots(&lines, cx.gear, &names), cx.weapons)?;
+    // ready to use at the start of the game: weapons in hand, armor on
+    equip_starting_gear(lib, &mut ch.inventory, 0);
     ch.currency = currency;
     ch.alignment = clean_text(&up.alignment, 40).replace('\n', " ");
     ch.appearance = clean_text(&up.appearance, TEXT_LIMIT);
@@ -779,6 +904,16 @@ pub fn prepare_player_character(lib: &Library, campaign: &Campaign, player: &str
     ch.bonds = clean_text(&up.bonds, TEXT_LIMIT);
     ch.flaws = clean_text(&up.flaws, TEXT_LIMIT);
     ch.backstory = clean_text(&up.backstory, TEXT_LIMIT);
+    // picks from the background's own lists (a criminal's specialty): only
+    // for lists that background has, one short line each
+    for t in background.map(|b| b.suggestions.as_slice()).unwrap_or(&[]).iter().filter(|t| kept_apart(&t.fills)) {
+        if let Some(v) = up.background_picks.get(&t.name) {
+            let v = clean_text(v, 200).replace('\n', " ");
+            if !v.trim().is_empty() {
+                ch.background_picks.insert(t.name.clone(), v);
+            }
+        }
+    }
     ch.notes = clean_text(&up.notes, TEXT_LIMIT);
     ch.hp.current = crate::sheet::derive(&ch, lib).hp_max;
     // the DM may allow rule breaks for everyone, or for the character being rebuilt
@@ -902,6 +1037,24 @@ mod tests {
         let mut up = upload();
         up.advancements = vec![Advancement { level: 4, feat: Some("quick".into()), ..Default::default() }];
         assert!(prepare_player_character(&lib, &camp, "Sam", &up, &cx(4)).is_err());
+    }
+
+    #[test]
+    fn background_picks_are_kept_for_that_backgrounds_lists_only() {
+        let mut lib = lib();
+        let table = |name: &str, fills: &str| SuggestionTable { name: name.into(), fills: fills.into(), pick: 1, options: vec!["Burglar".into(), "Fence".into()] };
+        lib.insert(Entry::Background(Background { id: "criminal".into(), name: "Criminal".into(), suggestions: vec![table("Criminal specialty", "backstory"), table("Flaw", "flaws")], ..Default::default() }), None);
+        let camp = Campaign::new("T");
+        let mut up = upload();
+        up.background = "criminal".into();
+        up.backstory = "Grew up in the docks.".into();
+        up.background_picks.insert("Criminal specialty".into(), "Burglar".into());
+        up.background_picks.insert("Flaw".into(), "not a list kept apart".into());
+        up.background_picks.insert("Made up".into(), "not one of its lists".into());
+        let ch = prepare_player_character(&lib, &camp, "Sam", &up, &cx(1)).unwrap();
+        assert_eq!(ch.backstory, "Grew up in the docks.");
+        assert_eq!(ch.background_picks.len(), 1, "{:?}", ch.background_picks);
+        assert_eq!(ch.background_picks.get("Criminal specialty").map(|s| s.as_str()), Some("Burglar"));
     }
 
     #[test]

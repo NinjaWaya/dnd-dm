@@ -29,6 +29,7 @@ description = "Charisma is your spellcasting ability. You know a fixed number of
 
 [[features]]
 name = "Font of Magic"
+action = "bonus_action"
 level = 2
 description = "You have sorcery points equal to your sorcerer level. Flexible Casting: as a bonus action, spend points to create a spell slot (1st = 2 points, 2nd = 3, 3rd = 5, 4th = 6, 5th = 7; no slot above 5th) or expend a slot to gain points equal to its level. Created slots vanish after a long rest."
 uses = "class.sorcerer.level"

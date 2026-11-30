@@ -30,10 +30,12 @@ description = "Moving through nonmagical difficult terrain costs no extra moveme
 
 [[features]]
 name = "Nature's Ward"
+action = "passive"
 level = 10
 description = "You can't be charmed or frightened by elementals or fey, and you are immune to poison and disease."
 
 [[features]]
 name = "Nature's Sanctuary"
+action = "passive"
 level = 14
 description = "When a beast or plant creature attacks you, it must make a Wisdom save against your spell save DC or choose another target (or miss automatically). On a success it is immune to this effect for 24 hours."

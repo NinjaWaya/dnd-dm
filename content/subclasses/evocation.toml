@@ -10,21 +10,25 @@ description = "Copying an evocation spell into your spellbook costs half the usu
 
 [[features]]
 name = "Sculpt Spells"
+action = "passive"
 level = 2
 description = "When you cast an evocation spell that affects other creatures you can see, choose up to 1 + the spell's level of them. They automatically succeed on their saves against it and take no damage if they would normally take half on a success."
 
 [[features]]
 name = "Potent Cantrip"
+action = "passive"
 level = 6
 description = "When a creature succeeds on a saving throw against your cantrip, it still takes half the cantrip's damage (if any) but suffers no other effect."
 
 [[features]]
 name = "Empowered Evocation"
+action = "passive"
 level = 10
 description = "Add your Intelligence modifier to one damage roll of any wizard evocation spell you cast."
 
 [[features]]
 name = "Overchannel"
+action = "free"
 level = 14
 description = "When you cast a wizard spell of 1st to 5th level that deals damage, you can deal maximum damage with it. The first time is free; each further use before a long rest deals 2d12 necrotic damage per spell level to you, plus 1d12 per level for each use after that. This damage ignores resistance and immunity."
 uses = "1"

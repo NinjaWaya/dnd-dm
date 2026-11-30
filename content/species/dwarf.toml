@@ -16,6 +16,7 @@ value = "1"
 
 [[traits]]
 name = "Dwarven Resilience"
+action = "passive"
 description = "Advantage on saving throws against poison, and resistance to poison damage."
 modifiers = [{ target = "save.con", op = "advantage", note = "vs. poison" }]
 

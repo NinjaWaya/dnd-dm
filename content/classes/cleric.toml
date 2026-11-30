@@ -37,6 +37,7 @@ recharge = "short_rest"
 
 [[features]]
 name = "Channel Divinity: Turn Undead"
+action = "action"
 level = 2
 description = "Action: each undead within 30 feet that can see or hear you makes a Wisdom save. On a failure it is turned for 1 minute or until it takes damage: it must spend its turns moving away from you and can't take reactions or come within 30 feet of you willingly."
 
@@ -47,6 +48,7 @@ description = "When an undead fails its save against your Turn Undead, it is des
 
 [[features]]
 name = "Divine Intervention"
+action = "action"
 level = 10
 description = "Action: describe the help you seek and roll d100; if the roll is no higher than your cleric level, your deity intervenes (the DM chooses how). On a success you can't use this again for 7 days, otherwise until after a long rest. From 20th level it succeeds automatically."
 uses = "1"

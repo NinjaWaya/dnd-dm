@@ -12,6 +12,7 @@ choose = "3"
 
 [[features]]
 name = "Cutting Words"
+action = "reaction"
 level = 3
 description = "Reaction when a creature you can see within 60 feet makes an attack roll, ability check or damage roll: expend one Bardic Inspiration and subtract the die from the roll. You can do this after the roll but before the DM says whether it succeeds. Creatures that can't hear you or are immune to being charmed are unaffected."
 

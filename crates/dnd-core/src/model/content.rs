@@ -388,6 +388,10 @@ pub struct Feat {
     /// (always prepared, not counted against limits).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub spells: Vec<String>,
+    /// What using it costs in a fight (`"action"`, `"bonus_action"`,
+    /// `"reaction"`, `"free"`, `"passive"`), as for a feature.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub action: String,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
     /// Hidden from player apps (DM-only content).

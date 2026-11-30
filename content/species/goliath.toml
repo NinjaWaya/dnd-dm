@@ -22,6 +22,7 @@ recharge = "long_rest"
 
 [[traits]]
 name = "Large Form"
+action = "bonus_action"
 level = 5
 description = "From 5th character level, as a bonus action you can become Large for 10 minutes (if there's room). You have advantage on Strength checks and your speed increases by 10 feet."
 uses = "1"

@@ -17,26 +17,31 @@ modifiers = [{ target = "proficiency.armor.heavy", op = "grant" }]
 
 [[features]]
 name = "Disciple of Life"
+action = "passive"
 level = 1
 description = "Whenever you use a spell of 1st level or higher to restore hit points, the creature regains an additional 2 + the spell's level hit points."
 
 [[features]]
 name = "Channel Divinity: Preserve Life"
+action = "action"
 level = 2
 description = "Action: restore a number of hit points equal to five times your cleric level, divided as you choose among creatures within 30 feet of you. No creature can be healed above half its hit point maximum this way. No effect on undead or constructs."
 
 [[features]]
 name = "Blessed Healer"
+action = "passive"
 level = 6
 description = "When you cast a spell of 1st level or higher that restores hit points to a creature other than you, you regain 2 + the spell's level hit points."
 
 [[features]]
 name = "Divine Strike"
+action = "free"
 level = 8
 description = "Once on each of your turns when you hit a creature with a weapon attack, deal an extra 1d8 radiant damage (2d8 from 14th level)."
 modifiers = [{ target = "damage.all", op = "note", note = "Divine Strike +1d8 radiant once per turn (2d8 at 14th)" }]
 
 [[features]]
 name = "Supreme Healing"
+action = "passive"
 level = 17
 description = "When you would roll dice to restore hit points with a spell, use the highest possible number for each die instead."

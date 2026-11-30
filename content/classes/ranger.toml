@@ -44,11 +44,13 @@ description = "Wisdom is your spellcasting ability. You know a fixed number of r
 
 [[features]]
 name = "Primeval Awareness"
+action = "action"
 level = 3
 description = "Action, expending a ranger spell slot: for 1 minute per slot level you sense whether aberrations, celestials, dragons, elementals, fey, fiends or undead are within 1 mile (6 miles in your favored terrain). You learn the type, not the number or location."
 
 [[features]]
 name = "Extra Attack"
+action = "free"
 level = 5
 description = "You can attack twice, instead of once, whenever you take the Attack action on your turn."
 
@@ -64,15 +66,18 @@ description = "Spend 1 minute camouflaging yourself with natural materials. Whil
 
 [[features]]
 name = "Vanish"
+action = "bonus_action"
 level = 14
 description = "You can take the Hide action as a bonus action, and you can't be tracked by nonmagical means unless you choose to leave a trail."
 
 [[features]]
 name = "Feral Senses"
+action = "passive"
 level = 18
 description = "You don't have disadvantage attacking creatures you can't see, and you know where any invisible creature within 30 feet is, if it isn't hidden from you and you aren't blinded or deafened."
 
 [[features]]
 name = "Foe Slayer"
+action = "free"
 level = 20
 description = "Once on each of your turns, add your Wisdom modifier to the attack roll or the damage roll of an attack against one of your favored enemies."

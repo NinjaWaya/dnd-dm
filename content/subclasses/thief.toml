@@ -5,6 +5,7 @@ description = "You hone your skills in the larcenous arts: burglars, bandits, cu
 
 [[features]]
 name = "Fast Hands"
+action = "bonus_action"
 level = 3
 description = "Your Cunning Action bonus action can also be a Dexterity (Sleight of Hand) check, using thieves' tools to disarm a trap or open a lock, or the Use an Object action."
 
@@ -26,5 +27,6 @@ description = "You ignore all class, race and level requirements on the use of m
 
 [[features]]
 name = "Thief's Reflexes"
+action = "passive"
 level = 17
 description = "You take two turns during the first round of any combat: your first at your normal initiative and your second at your initiative minus 10. You can't use this when you are surprised."

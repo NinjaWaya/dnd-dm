@@ -23,6 +23,7 @@ focus = "holy symbol"
 
 [[features]]
 name = "Divine Sense"
+action = "action"
 level = 1
 description = "Action: until the end of your next turn you know the location of any celestial, fiend or undead within 60 feet that isn't behind total cover, and you sense consecrated or desecrated places and objects."
 uses = "1 + max(0, cha_mod)"
@@ -30,6 +31,7 @@ recharge = "long_rest"
 
 [[features]]
 name = "Lay on Hands"
+action = "action"
 level = 1
 description = "You have a pool of healing equal to five times your paladin level. Action: touch a creature and restore any number of hit points from the pool, or spend 5 points to cure one disease or neutralize one poison. No effect on undead or constructs."
 uses = "5 * class.paladin.level"
@@ -49,11 +51,13 @@ description = "Charisma is your spellcasting ability. After a long rest, prepare
 
 [[features]]
 name = "Divine Smite"
+action = "free"
 level = 2
 description = "When you hit with a melee weapon attack, you can expend a spell slot to deal 2d8 extra radiant damage for a 1st-level slot, plus 1d8 per slot level above 1st (maximum 5d8). Add 1d8 against undead or fiends."
 
 [[features]]
 name = "Divine Health"
+action = "passive"
 level = 3
 description = "The divine magic flowing through you makes you immune to disease."
 
@@ -66,28 +70,33 @@ recharge = "short_rest"
 
 [[features]]
 name = "Extra Attack"
+action = "free"
 level = 5
 description = "You can attack twice, instead of once, whenever you take the Attack action on your turn."
 
 [[features]]
 name = "Aura of Protection"
+action = "passive"
 level = 6
 description = "While you are conscious, you and friendly creatures within 10 feet of you add your Charisma modifier (minimum +1) to saving throws. The aura reaches 30 feet at 18th level."
 modifiers = [{ target = "save.all", op = "add", value = "max(1, cha_mod)" }]
 
 [[features]]
 name = "Aura of Courage"
+action = "passive"
 level = 10
 description = "While you are conscious, you and friendly creatures within 10 feet of you can't be frightened. 30 feet at 18th level."
 
 [[features]]
 name = "Improved Divine Smite"
+action = "passive"
 level = 11
 description = "Whenever you hit a creature with a melee weapon, it takes an extra 1d8 radiant damage (this stacks with Divine Smite)."
 modifiers = [{ target = "damage.melee", op = "add", value = "1d8", note = "radiant" }]
 
 [[features]]
 name = "Cleansing Touch"
+action = "action"
 level = 14
 description = "Action: end one spell on yourself or on one willing creature that you touch."
 uses = "max(1, cha_mod)"

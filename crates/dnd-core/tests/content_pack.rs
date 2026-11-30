@@ -26,6 +26,99 @@ fn base_pack_loads_without_warnings() {
 }
 
 #[test]
+fn starting_equipment_comes_equipped() {
+    let lib = Library::load_packs(&[content_dir()]);
+    let camp = Campaign::new("T");
+    let mut up = Character::new("", "Bran");
+    up.species = "human".into();
+    up.classes = vec![ClassLevel { class: "fighter".into(), level: 1, ..Default::default() }];
+    up.base_abilities = Abilities { str: 15, dex: 14, con: 13, int: 12, wis: 10, cha: 8 };
+    up.ability_method = "standard_array".into();
+    up.skill_proficiencies = vec!["athletics".into(), "perception".into()];
+    // the first option of every line: chain mail, a martial weapon + shield, a light crossbow, a dungeoneer's pack
+    let cx = dnd_core::builder::UploadContext { start_level: 1, gear: &[0, 0, 0, 0], ..Default::default() };
+    let ch = dnd_core::builder::prepare_player_character(&lib, &camp, "Sam", &up, &cx).unwrap();
+    let on = |id: &str| ch.inventory.iter().find(|i| i.item == id).map(|i| i.equipped);
+    assert_eq!(on("chain_mail"), Some(true));
+    assert_eq!(on("shield"), Some(true));
+    assert_eq!(on("light_crossbow"), Some(true));
+    assert_eq!(on("dungeoneers_pack").or(on("dungeoneer_s_pack")).unwrap_or(false), false, "{:?}", ch.inventory);
+    let s = derive(&ch, &lib);
+    assert_eq!(s.ac, 18, "chain mail 16 + shield 2");
+    assert!(s.attacks.iter().any(|a| a.name == "Light Crossbow"), "{:?}", s.attacks.iter().map(|a| &a.name).collect::<Vec<_>>());
+}
+
+#[test]
+fn the_player_picks_the_weapon_for_a_martial_weapon() {
+    use dnd_core::builder::{prepare_player_character, weapon_slots, gear_lines, item_names, UploadContext};
+    let lib = Library::load_packs(&[content_dir()]);
+    let camp = Campaign::new("T");
+    let mut up = Character::new("", "Bran");
+    up.species = "human".into();
+    up.classes = vec![ClassLevel { class: "fighter".into(), level: 1, ..Default::default() }];
+    up.base_abilities = Abilities { str: 15, dex: 14, con: 13, int: 12, wis: 10, cha: 8 };
+    up.ability_method = "standard_array".into();
+    up.skill_proficiencies = vec!["athletics".into(), "perception".into()];
+    let fighter = &lib.classes["fighter"];
+    // "martial weapon + shield": one slot, a martial weapon
+    let slots = weapon_slots(&gear_lines(fighter, None), &[0, 0, 0, 0], &item_names(&lib));
+    assert_eq!(slots.len(), 1, "{slots:?}");
+    assert_eq!(slots[0].describe(), "a martial weapon");
+    let longsword = vec!["longsword".to_string()];
+    let cx = UploadContext { start_level: 1, gear: &[0, 0, 0, 0], weapons: &longsword, ..Default::default() };
+    let ch = prepare_player_character(&lib, &camp, "Sam", &up, &cx).unwrap();
+    assert!(ch.inventory.iter().any(|i| i.item == "longsword" && i.equipped && !i.custom), "{:?}", ch.inventory);
+    assert!(!ch.inventory.iter().any(|i| i.custom && i.item.contains("weapon")), "the words are gone: {:?}", ch.inventory);
+    assert!(derive(&ch, &lib).attacks.iter().any(|a| a.name == "Longsword"));
+    // a dagger is a simple weapon: refused for this slot
+    let dagger = vec!["dagger".to_string()];
+    assert!(prepare_player_character(&lib, &camp, "Sam", &up, &UploadContext { weapons: &dagger, ..cx.clone() }).is_err());
+    // nothing picked: the words stay, as before
+    assert!(prepare_player_character(&lib, &camp, "Sam", &up, &UploadContext { weapons: &[], ..cx.clone() }).unwrap().inventory.iter().any(|i| i.custom && i.item.contains("weapon")));
+    // "two martial weapons": two slots, two weapons
+    let two = vec!["battleaxe".to_string(), "warhammer".to_string()];
+    let cx2 = UploadContext { start_level: 1, gear: &[0, 1, 0, 0], weapons: &two, ..Default::default() };
+    assert_eq!(weapon_slots(&gear_lines(fighter, None), &[0, 1, 0, 0], &item_names(&lib)).len(), 2);
+    let ch = prepare_player_character(&lib, &camp, "Sam", &up, &cx2).unwrap();
+    assert!(["battleaxe", "warhammer"].iter().all(|id| ch.inventory.iter().any(|i| i.item == *id && i.equipped)), "{:?}", ch.inventory);
+}
+
+#[test]
+fn fight_costs_are_spelled_right_and_reach_the_sheet() {
+    let lib = Library::load_packs(&[content_dir()]);
+    let ok = |a: &str| ["", "action", "bonus_action", "reaction", "free", "passive"].contains(&a);
+    let features = lib.classes.values().flat_map(|c| c.features.iter()).chain(lib.subclasses.values().flat_map(|s| s.features.iter())).chain(lib.species.values().flat_map(|s| s.traits.iter()));
+    for f in features {
+        assert!(ok(&f.action), "{}: action = '{}'", f.name, f.action);
+    }
+    for f in lib.feats.values() {
+        assert!(ok(&f.action), "{}: action = '{}'", f.name, f.action);
+    }
+    // a 2nd-level rogue: Cunning Action is a bonus action; Uncanny Dodge (5th) not yet
+    let mut ch = Character::new("r", "R");
+    ch.classes = vec![ClassLevel { class: "rogue".into(), level: 2, ..Default::default() }];
+    let s = derive(&ch, &lib);
+    assert_eq!(s.features.iter().find(|f| f.name == "Cunning Action").map(|f| f.action.as_str()), Some("bonus_action"));
+    assert!(!s.features.iter().any(|f| f.name == "Uncanny Dodge"));
+    // used without an action, but still on the Combat tab
+    assert_eq!(s.features.iter().find(|f| f.name == "Sneak Attack").map(|f| f.action.as_str()), Some("free"));
+    // always at work in a fight: a half-orc's Savage Attacks
+    let mut ho = Character::new("h", "H");
+    ho.species = "half_orc".into();
+    ho.classes = vec![ClassLevel { class: "fighter".into(), level: 1, ..Default::default() }];
+    let s2 = derive(&ho, &lib);
+    assert_eq!(s2.features.iter().find(|f| f.name == "Savage Attacks").map(|f| f.action.as_str()), Some("passive"));
+    // a picked option keeps its cost: a fighter's Protection style is a reaction
+    let mut ft = Character::new("f", "F");
+    ft.classes = vec![ClassLevel { class: "fighter".into(), level: 1, ..Default::default() }];
+    let protection = lib.feats.values().find(|f| f.name == "Protection").unwrap();
+    let style = lib.classes["fighter"].features.iter().find(|f| f.options == protection.tags.iter().find(|t| *t != "option").cloned().unwrap_or_default()).unwrap();
+    ft.choices.insert(style.name.clone(), vec![protection.id.clone()]);
+    let s = derive(&ft, &lib);
+    assert!(s.features.iter().any(|f| f.name.ends_with("Protection") && f.action == "reaction"), "{:?}", s.features.iter().map(|f| (&f.name, &f.action)).collect::<Vec<_>>());
+}
+
+#[test]
 fn every_class_has_a_subclass_and_every_reference_resolves() {
     let lib = Library::load_packs(&[content_dir()]);
     for c in lib.classes.values() {
