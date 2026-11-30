@@ -8,7 +8,7 @@
 #   ./build-linux.sh --firewall   also open TCP port 8420 so phones can reach the DM app (firewalld; asks for sudo)
 #   ./build-linux.sh --test       also run the test suite before packaging
 #
-# Options can be combined. Needs Rust 1.80 or newer: https://rustup.rs
+# Options can be combined. Needs Rust 1.88 or newer: https://rustup.rs
 set -euo pipefail
 cd "$(dirname "$0")"
 

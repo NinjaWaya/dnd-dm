@@ -2,6 +2,7 @@
 name = "dnd-dm"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 description = "Dungeon Master desktop app (Windows and Linux) for fifth edition (5E compatible) games and homebrew"
 default-run = "dnd-dm"
@@ -15,10 +16,8 @@ dnd-core = { path = "../dnd-core" }
 dnd-mapview = { path = "../dnd-mapview" }
 dnd-server = { path = "../dnd-server" }
 serde.workspace = true
-serde_json.workspace = true
 toml.workspace = true
 anyhow.workspace = true
-tokio.workspace = true
 eframe.workspace = true
 egui.workspace = true
 open.workspace = true

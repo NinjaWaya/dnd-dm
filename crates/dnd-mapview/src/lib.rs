@@ -175,14 +175,14 @@ fn draw_tile(p: &Painter, r: Rect, t: char, x: i32, y: i32, time: f64, detail: b
     match t {
         tile::FLOOR => {
             // a flagstone: light on the top-left edges, dark on the others
-            let (hi, lo) = (Stroke::new(1.0, shade(base, 1.14)), Stroke::new(1.0, shade(base, 0.72)));
+            let (hi, lo) = (Stroke::new(1.0_f32, shade(base, 1.14)), Stroke::new(1.0_f32, shade(base, 0.72)));
             p.line_segment([at(0.03, 0.03), at(0.97, 0.03)], hi);
             p.line_segment([at(0.03, 0.03), at(0.03, 0.97)], hi);
             p.line_segment([at(0.0, 1.0), at(1.0, 1.0)], lo);
             p.line_segment([at(1.0, 0.0), at(1.0, 1.0)], lo);
             if v > 0.82 {
                 let a = hash01(x, y, 2);
-                p.add(Shape::line(vec![at(0.2 + 0.3 * a, 0.15), at(0.45, 0.45 + 0.2 * a), at(0.4 + 0.3 * a, 0.85)], Stroke::new(1.0, shade(base, 0.62))));
+                p.add(Shape::line(vec![at(0.2 + 0.3 * a, 0.15), at(0.45, 0.45 + 0.2 * a), at(0.4 + 0.3 * a, 0.85)], Stroke::new(1.0_f32, shade(base, 0.62))));
             }
         }
         tile::WOOD => {
@@ -190,9 +190,9 @@ fn draw_tile(p: &Painter, r: Rect, t: char, x: i32, y: i32, time: f64, detail: b
                 let top = i as f32 / 3.0;
                 let tint = 0.9 + 0.2 * hash01(x, y, 10 + i);
                 p.rect_filled(Rect::from_min_max(at(0.0, top), at(1.0, top + 1.0 / 3.0)), 0.0, shade(base_color(t), tint));
-                p.line_segment([at(0.0, top), at(1.0, top)], Stroke::new(1.0, shade(base, 0.6)));
+                p.line_segment([at(0.0, top), at(1.0, top)], Stroke::new(1.0_f32, shade(base, 0.6)));
                 let joint = 0.15 + 0.7 * hash01(x, y, 20 + i);
-                p.line_segment([at(joint, top), at(joint, top + 1.0 / 3.0)], Stroke::new(1.0, shade(base, 0.6)));
+                p.line_segment([at(joint, top), at(joint, top + 1.0 / 3.0)], Stroke::new(1.0_f32, shade(base, 0.6)));
             }
         }
         tile::DIRT | tile::SAND | tile::SNOW => {
@@ -211,7 +211,7 @@ fn draw_tile(p: &Painter, r: Rect, t: char, x: i32, y: i32, time: f64, detail: b
         }
         tile::WATER => {
             for i in 0..2 {
-                let phase = time as f32 * (0.5 + 0.2 * i as f32) + hash01(x, y, 80 + i) * 6.28;
+                let phase = time as f32 * (0.5 + 0.2 * i as f32) + hash01(x, y, 80 + i) * std::f32::consts::TAU;
                 let wy = 0.3 + 0.4 * i as f32 + 0.06 * phase.sin();
                 let wx = 0.15 + 0.3 * hash01(x, y, 90 + i) + 0.05 * (phase * 0.7).cos();
                 let pts = (0..5).map(|k| at(wx + 0.1 * k as f32, wy + 0.03 * ((k as f32) * 1.6 + phase).sin())).collect();
@@ -227,7 +227,7 @@ fn draw_tile(p: &Painter, r: Rect, t: char, x: i32, y: i32, time: f64, detail: b
             }
         }
         tile::LAVA => {
-            let pulse = 0.5 + 0.5 * (time as f32 * 1.3 + v * 6.28).sin();
+            let pulse = 0.5 + 0.5 * (time as f32 * 1.3 + v * std::f32::consts::TAU).sin();
             p.rect_filled(r, 0.0, alpha(Color32::from_rgb(255, 196, 60), 0.18 + 0.2 * pulse));
             for i in 0..3 {
                 let c = at(0.2 + 0.6 * hash01(x, y, 130 + i), 0.2 + 0.6 * hash01(x, y, 140 + i));
@@ -289,13 +289,13 @@ pub fn draw(painter: &Painter, rect: Rect, cam: &Camera, view: &MapView, anim: &
                     let face = Rect::from_min_max(pos2(r.min.x, r.max.y - s * 0.3), r.max);
                     p.rect_filled(face, 0.0, Color32::from_rgb(92, 84, 80));
                     if detail {
-                        let line = Stroke::new(1.0, Color32::from_rgb(58, 52, 52));
+                        let line = Stroke::new(1.0_f32, Color32::from_rgb(58, 52, 52));
                         p.line_segment([pos2(face.min.x, face.center().y), pos2(face.max.x, face.center().y)], line);
                         let off = if (x + y) % 2 == 0 { 0.3 } else { 0.7 };
                         p.line_segment([pos2(face.min.x + s * off, face.min.y), pos2(face.min.x + s * off, face.center().y)], line);
                         p.line_segment([pos2(face.min.x + s * (1.0 - off), face.center().y), pos2(face.min.x + s * (1.0 - off), face.max.y)], line);
                     }
-                    p.line_segment([face.left_top(), face.right_top()], Stroke::new(1.5, Color32::from_rgb(128, 118, 110)));
+                    p.line_segment([face.left_top(), face.right_top()], Stroke::new(1.5_f32, Color32::from_rgb(128, 118, 110)));
                 }
                 let edge = Stroke::new((s * 0.05).max(1.0), Color32::from_rgb(14, 13, 17));
                 if open(x, y - 1) {
@@ -323,7 +323,7 @@ pub fn draw(painter: &Painter, rect: Rect, cam: &Camera, view: &MapView, anim: &
 
     // ---- grid
     if opts.grid && s >= 10.0 {
-        let line = Stroke::new(1.0, alpha(Color32::BLACK, 0.16));
+        let line = Stroke::new(1.0_f32, alpha(Color32::BLACK, 0.16));
         for y in y0..=y1 {
             for x in x0..=x1 {
                 if open(x, y) {
@@ -351,7 +351,7 @@ pub fn draw(painter: &Painter, rect: Rect, cam: &Camera, view: &MapView, anim: &
     }
     if let (Some(st), true) = (view.start, view.dm) {
         let c = cam.to_screen(rect, st.x as f32 + 0.5, st.y as f32 + 0.5);
-        p.circle_stroke(c, s * 0.42, Stroke::new(2.0, Color32::from_rgb(90, 220, 140)));
+        p.circle_stroke(c, s * 0.42, Stroke::new(2.0_f32, Color32::from_rgb(90, 220, 140)));
         p.text(c, egui::Align2::CENTER_CENTER, "START", egui::FontId::proportional((s * 0.2).max(8.0)), Color32::from_rgb(90, 220, 140));
     }
 
@@ -490,7 +490,7 @@ fn draw_wall(p: &Painter, rect: Rect, cam: &Camera, w: &dnd_core::model::Wall, d
                 (a + u * (len * 0.06), a + u * (len * 0.94), n * th)
             };
             let quad = vec![h0 - half, h1 - half, h1 + half, h0 + half];
-            p.add(Shape::convex_polygon(quad, wood, Stroke::new(1.5, Color32::from_rgb(40, 26, 16))));
+            p.add(Shape::convex_polygon(quad, wood, Stroke::new(1.5_f32, Color32::from_rgb(40, 26, 16))));
             if !w.open {
                 p.circle_filled(a + u * (len * 0.8) + n * (th * 0.2), (th * 0.5).max(1.5), Color32::from_rgb(232, 196, 92));
             }
@@ -500,7 +500,7 @@ fn draw_wall(p: &Painter, rect: Rect, cam: &Camera, w: &dnd_core::model::Wall, d
                 p.text(c, egui::Align2::CENTER_CENTER, "L", egui::FontId::proportional((s * 0.18).max(8.0)), Color32::WHITE);
             }
             if dm && secret {
-                p.extend(Shape::dashed_line(&[a - n * th * 2.0, b - n * th * 2.0], Stroke::new(1.5, Color32::from_rgb(214, 120, 255)), 4.0, 3.0));
+                p.extend(Shape::dashed_line(&[a - n * th * 2.0, b - n * th * 2.0], Stroke::new(1.5_f32, Color32::from_rgb(214, 120, 255)), 4.0, 3.0));
             }
         }
     }

@@ -5,6 +5,8 @@ members = ["crates/dnd-core", "crates/dnd-mapview", "crates/dnd-server", "crates
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
+# the oldest Rust that builds everything (checked by the PR checks)
+rust-version = "1.88"
 license = "MIT"
 repository = "https://github.com/your-name/dnd-dm"
 
@@ -17,7 +19,6 @@ thiserror = "2"
 chrono = { version = "0.4", features = ["serde"] }
 tokio = { version = "1", features = ["full"] }
 axum = { version = "0.8", features = ["ws"] }
-futures-util = "0.3"
 tower-http = { version = "0.6", features = ["cors"] }
 local-ip-address = "0.6"
 eframe = "0.31"

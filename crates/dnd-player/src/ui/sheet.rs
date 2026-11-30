@@ -79,14 +79,14 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
         // whose turn it is: one place, on every tab but the map (which has its own bar)
         let fight = app.encounter.as_ref().filter(|e| e.active).map(|e| (e.round, e.combatants.iter().find(|c| c.is_current).map(|c| c.name.clone()).unwrap_or_default()));
         if offline {
-            egui::Frame::new().fill(theme::CARD).stroke(egui::Stroke::new(1.0, theme::BAD)).corner_radius(theme::R_CTRL).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
+            egui::Frame::new().fill(theme::CARD).stroke(egui::Stroke::new(1.0_f32, theme::BAD)).corner_radius(theme::R_CTRL).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.set_min_height(40.0);
                 ui.label(egui::RichText::new("Not connected to the DM").color(theme::BAD));
                 ui.label(theme::muted("This is the copy of your sheet kept on this device, to read. Rolls and changes come back when the DM's server does.").small());
             });
         } else if app.my_turn() && app.tab != Tab::Party {
-            egui::Frame::new().fill(theme::ORANGE_FAINT).stroke(egui::Stroke::new(1.0, theme::ORANGE)).corner_radius(theme::R_CTRL).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
+            egui::Frame::new().fill(theme::ORANGE_FAINT).stroke(egui::Stroke::new(1.0_f32, theme::ORANGE)).corner_radius(theme::R_CTRL).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new("Your turn").strong().size(18.0).color(theme::ORANGE));
                     dnd_mapview::help::term(ui, "turn");
@@ -99,7 +99,7 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
             });
         } else if let Some((round, who)) = fight.filter(|_| !app.my_turn()) {
             // the same height as the "Your turn" banner, so the page does not jump when turns change
-            egui::Frame::new().fill(theme::CARD).stroke(egui::Stroke::new(1.0, theme::LINE)).corner_radius(theme::R_CTRL).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
+            egui::Frame::new().fill(theme::CARD).stroke(egui::Stroke::new(1.0_f32, theme::LINE)).corner_radius(theme::R_CTRL).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.set_min_height(40.0);
                 ui.horizontal_centered(|ui| {
@@ -242,12 +242,12 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
         let area = egui::Area::new(egui::Id::new(if is_message { "message" } else { "roll_result" })).order(egui::Order::Foreground).anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -(72.0 + inset_bottom))).show(ctx, |ui| {
             if is_message {
                 // a short message: a small pill, just wide enough for its words
-                egui::Frame::new().fill(theme::CARD_HI).stroke(egui::Stroke::new(1.0, edge)).corner_radius(theme::R_CTRL).inner_margin(egui::Margin::symmetric(14, 9)).show(ui, |ui| {
+                egui::Frame::new().fill(theme::CARD_HI).stroke(egui::Stroke::new(1.0_f32, edge)).corner_radius(theme::R_CTRL).inner_margin(egui::Margin::symmetric(14, 9)).show(ui, |ui| {
                     ui.set_max_width(width - 28.0);
                     ui.add(egui::Label::new(egui::RichText::new(text).size(14.0).color(edge)).wrap());
                 });
             } else {
-                egui::Frame::new().fill(theme::CARD_HI).stroke(egui::Stroke::new(2.0, edge)).corner_radius(theme::R_CARD).inner_margin(egui::Margin::symmetric(14, 12)).show(ui, |ui| {
+                egui::Frame::new().fill(theme::CARD_HI).stroke(egui::Stroke::new(2.0_f32, edge)).corner_radius(theme::R_CARD).inner_margin(egui::Margin::symmetric(14, 12)).show(ui, |ui| {
                     ui.set_width(width - 28.0);
                     ui.horizontal(|ui| {
                         let big = match hit {
@@ -293,7 +293,7 @@ fn tiles_row(ui: &mut egui::Ui, items: &[(&str, String, String)]) {
 fn stat_strip(ui: &mut egui::Ui, items: &[(&str, String, &str, &str)]) -> Option<usize> {
     let n = items.len().max(1);
     let mut tapped = None;
-    let frame = egui::Frame::new().fill(theme::CARD).stroke(egui::Stroke::new(1.0, theme::ORANGE_DIM)).corner_radius(theme::R_CARD).inner_margin(egui::Margin::symmetric(4, 12));
+    let frame = egui::Frame::new().fill(theme::CARD).stroke(egui::Stroke::new(1.0_f32, theme::ORANGE_DIM)).corner_radius(theme::R_CARD).inner_margin(egui::Margin::symmetric(4, 12));
     frame.show(ui, |ui| {
         ui.set_width(ui.available_width());
         let col = (ui.available_width() / n as f32).floor();
@@ -317,7 +317,7 @@ fn stat_strip(ui: &mut egui::Ui, items: &[(&str, String, &str, &str)]) -> Option
                 // a thin line between columns
                 if i + 1 < n {
                     let x = r.rect.right();
-                    ui.painter().vline(x, r.rect.y_range().shrink(4.0), egui::Stroke::new(1.0, theme::LINE));
+                    ui.painter().vline(x, r.rect.y_range().shrink(4.0), egui::Stroke::new(1.0_f32, theme::LINE));
                 }
             }
         });
@@ -1056,7 +1056,7 @@ fn vitals_button(ui: &mut egui::Ui, hp: i32, max: i32, temp: i32, ac: i32, open:
     let split = rect.right() - 54.0;
     let hp_rect = egui::Rect::from_min_max(rect.min, egui::pos2(split - 4.0, rect.bottom()));
     let ac_rect = egui::Rect::from_min_max(egui::pos2(split, rect.top()), rect.max);
-    p.rect(hp_rect, theme::R_CTRL, theme::CARD_HI, egui::Stroke::new(1.0, if open || resp.hovered() { theme::ORANGE } else { theme::EDGE }), egui::StrokeKind::Inside);
+    p.rect(hp_rect, theme::R_CTRL, theme::CARD_HI, egui::Stroke::new(1.0_f32, if open || resp.hovered() { theme::ORANGE } else { theme::EDGE }), egui::StrokeKind::Inside);
     p.text(hp_rect.left_center() + egui::vec2(9.0, -3.0), egui::Align2::LEFT_CENTER, "♥", egui::FontId::proportional(15.0), col);
     let label = if temp > 0 { format!("{hp}/{max} +{temp}") } else { format!("{hp} / {max}") };
     p.text(hp_rect.left_center() + egui::vec2(29.0, -3.0), egui::Align2::LEFT_CENTER, label, egui::FontId::proportional(17.0), col);
@@ -1065,7 +1065,7 @@ fn vitals_button(ui: &mut egui::Ui, hp: i32, max: i32, temp: i32, ac: i32, open:
     p.rect_filled(bar, 2.0, theme::LINE);
     let frac = if max > 0 { (hp as f32 / max as f32).clamp(0.0, 1.0) } else { 0.0 };
     p.rect_filled(egui::Rect::from_min_max(bar.min, egui::pos2(bar.left() + bar.width() * frac, bar.bottom())), 2.0, col);
-    p.rect(ac_rect, theme::R_CTRL, theme::CARD, egui::Stroke::new(1.0, theme::LINE), egui::StrokeKind::Inside);
+    p.rect(ac_rect, theme::R_CTRL, theme::CARD, egui::Stroke::new(1.0_f32, theme::LINE), egui::StrokeKind::Inside);
     p.text(ac_rect.center() + egui::vec2(0.0, -11.0), egui::Align2::CENTER_CENTER, "AC", egui::FontId::proportional(10.5), theme::MUTED);
     p.text(ac_rect.center() + egui::vec2(0.0, 6.0), egui::Align2::CENTER_CENTER, ac.to_string(), egui::FontId::proportional(18.0), theme::TEXT);
     resp

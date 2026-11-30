@@ -78,7 +78,7 @@ pub fn info_in_rect(ui: &mut egui::Ui, rect: Rect, salt: impl std::hash::Hash, t
         let c = rect.center();
         let r = rect.width().min(rect.height()) * 0.45;
         let p = ui.painter();
-        p.circle_stroke(c, r, Stroke::new(1.3, col));
+        p.circle_stroke(c, r, Stroke::new(1.3_f32, col));
         p.circle_filled(c + vec2(0.0, -r * 0.45), r * 0.14, col);
         p.line_segment([c + vec2(0.0, -r * 0.15), c + vec2(0.0, r * 0.55)], Stroke::new((r * 0.24).max(1.2), col));
     }

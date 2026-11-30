@@ -1,7 +1,7 @@
 # Content format
 
 Everything is [TOML](https://toml.io). One entry per file is the normal
-style (`content/spells/fireball.toml`). Several entries can share a file using
+style (`homebrew/spells/fireball.toml`). Several entries can share a file using
 an array named after the folder: `[[items]]`, `[[spells]]`, `[[creatures]]`…
 (or `[[entries]]`).
 

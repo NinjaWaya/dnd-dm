@@ -2,6 +2,7 @@
 name = "dnd-server"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 description = "LAN HTTP + WebSocket server exposing the dnd-dm world to player apps"
 
@@ -12,7 +13,6 @@ serde_json.workspace = true
 anyhow.workspace = true
 tokio.workspace = true
 axum.workspace = true
-futures-util.workspace = true
 tower-http.workspace = true
 local-ip-address.workspace = true
 

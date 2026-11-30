@@ -2,6 +2,7 @@
 name = "dnd-player"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 description = "Player character sheet app (Android + desktop) that connects to a dnd-dm server over Wi-Fi"
 default-run = "dnd-player-desktop"

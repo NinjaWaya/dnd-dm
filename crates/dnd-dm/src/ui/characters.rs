@@ -203,7 +203,7 @@ fn build_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, st: &mut Char
     if problems.is_empty() {
         ui.label(egui::RichText::new("Everything this character has meets the rules.").weak());
     } else {
-        egui::Frame::new().stroke(egui::Stroke::new(1.5, BAD)).corner_radius(crate::ui::theme::R_CTRL).inner_margin(8.0).show(ui, |ui| {
+        egui::Frame::new().stroke(egui::Stroke::new(1.5_f32, BAD)).corner_radius(crate::ui::theme::R_CTRL).inner_margin(8.0).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(egui::RichText::new(format!("{} thing(s) break the rules (allowed because you are the DM):", problems.len())).color(BAD).strong());
             for p in &problems {

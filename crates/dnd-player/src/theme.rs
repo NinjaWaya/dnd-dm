@@ -119,7 +119,7 @@ pub fn section_help(ui: &mut egui::Ui, text: &str, key: &str) {
 
 /// A red outline around something the character doesn't qualify for.
 pub fn red_outline(ui: &egui::Ui, rect: egui::Rect) {
-    ui.painter().rect_stroke(rect.expand(2.0), 6.0, Stroke::new(1.6, BAD), egui::StrokeKind::Outside);
+    ui.painter().rect_stroke(rect.expand(2.0), 6.0, Stroke::new(1.6_f32, BAD), egui::StrokeKind::Outside);
 }
 
 /// A page that scrolls up and down, with its scroll bar on the edge of the

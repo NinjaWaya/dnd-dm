@@ -869,7 +869,7 @@ fn canvas(app: &mut DmApp, w: &mut World, ui: &mut egui::Ui, status: &mut Option
     };
     dnd_mapview::draw(&painter, rect, &cam, &view, &mut st.anim, time, &opts);
     if let Some([a, b]) = preview_line {
-        painter.line_segment([cam.to_screen(rect, a.0, a.1), cam.to_screen(rect, b.0, b.1)], egui::Stroke::new(3.0, theme::ORANGE));
+        painter.line_segment([cam.to_screen(rect, a.0, a.1), cam.to_screen(rect, b.0, b.1)], egui::Stroke::new(3.0_f32, theme::ORANGE));
     }
     // how far the token in hand has come
     if let (Some((_, at, from)), Some(p)) = (&st.held, pointer) {

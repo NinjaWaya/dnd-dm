@@ -69,7 +69,7 @@ pub fn draw(p: &Painter, c: Pos2, s: f32, prop: &Prop, time: f64, dm: bool) {
             outline(p, r, 3.0, shade(WOOD, 1.15));
             for i in 1..4 {
                 let y = r.min.y + r.height() * i as f32 / 4.0;
-                p.line_segment([pos2(r.min.x, y), pos2(r.max.x, y)], Stroke::new(1.0, shade(WOOD, 0.8)));
+                p.line_segment([pos2(r.min.x, y), pos2(r.max.x, y)], Stroke::new(1.0_f32, shade(WOOD, 0.8)));
             }
         }
         "chair" => {
@@ -175,7 +175,7 @@ pub fn draw(p: &Painter, c: Pos2, s: f32, prop: &Prop, time: f64, dm: bool) {
             let r = s * (0.3 + 0.1 * v(1));
             let pts: Vec<Pos2> = (0..8).map(|i| c + vec2((i as f32 * 0.785).cos(), (i as f32 * 0.785).sin()) * r * (0.8 + 0.3 * v(10 + i))).collect();
             p.add(Shape::convex_polygon(pts.iter().map(|q| *q + vec2(r * 0.2, r * 0.25)).collect(), alpha(Color32::BLACK, 0.35), Stroke::NONE));
-            p.add(Shape::convex_polygon(pts, shade(STONE, 0.75), Stroke::new(1.5, OUT)));
+            p.add(Shape::convex_polygon(pts, shade(STONE, 0.75), Stroke::new(1.5_f32, OUT)));
             p.circle_filled(c + vec2(-r * 0.2, -r * 0.25), r * 0.4, shade(STONE, 0.98));
         }
         "well" => {
@@ -183,7 +183,7 @@ pub fn draw(p: &Painter, c: Pos2, s: f32, prop: &Prop, time: f64, dm: bool) {
             p.circle_filled(c, s * 0.38, shade(STONE, 0.6));
             p.circle_filled(c, s * 0.33, STONE);
             p.circle_filled(c, s * 0.22, Color32::from_rgb(22, 44, 78));
-            p.circle_stroke(c, s * (0.08 + 0.05 * (time as f32).sin().abs()), Stroke::new(1.0, Color32::from_rgb(110, 160, 210)));
+            p.circle_stroke(c, s * (0.08 + 0.05 * (time as f32).sin().abs()), Stroke::new(1.0_f32, Color32::from_rgb(110, 160, 210)));
         }
         "trap" => {
             p.circle_filled(c, s * 0.3, Color32::from_rgb(44, 36, 36));
@@ -221,7 +221,7 @@ pub fn draw(p: &Painter, c: Pos2, s: f32, prop: &Prop, time: f64, dm: bool) {
         }
     }
     if dm && prop.hidden {
-        let ring: Vec<Pos2> = (0..=16).map(|i| c + vec2((i as f32 * 0.3927).cos(), (i as f32 * 0.3927).sin()) * s * 0.46).collect();
-        p.extend(Shape::dashed_line(&ring, Stroke::new(1.5, Color32::from_rgb(214, 120, 255)), 4.0, 3.0));
+        let ring: Vec<Pos2> = (0..=16).map(|i| c + vec2((i as f32 * std::f32::consts::FRAC_PI_8).cos(), (i as f32 * std::f32::consts::FRAC_PI_8).sin()) * s * 0.46).collect();
+        p.extend(Shape::dashed_line(&ring, Stroke::new(1.5_f32, Color32::from_rgb(214, 120, 255)), 4.0, 3.0));
     }
 }

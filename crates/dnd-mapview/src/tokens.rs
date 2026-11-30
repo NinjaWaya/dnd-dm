@@ -98,7 +98,7 @@ fn outfit(t: &TokenView) -> (Color32, Color32) {
 
 fn draw_one(p: &Painter, c: Pos2, s: f32, t: &TokenView, facing: f32, walking: bool, time: f64, selected: bool, held: bool) {
     let seed = key_of(&t.id);
-    let wob = hash01(seed as i32, (seed >> 32) as i32, 3) * 6.28;
+    let wob = hash01(seed as i32, (seed >> 32) as i32, 3) * std::f32::consts::TAU;
     let breathe = 1.0 + 0.018 * (time as f32 * 2.2 + wob).sin();
     let step = if walking { (time as f32 * 14.0).sin() } else { 0.0 };
     let r = s * t.size as f32 * 0.43 * breathe * if held { 1.12 } else { 1.0 };
@@ -135,8 +135,8 @@ fn draw_one(p: &Painter, c: Pos2, s: f32, t: &TokenView, facing: f32, walking: b
     let body = c + fwd * (r * 0.04 * step);
     if t.kind == "creature" {
         // a longer body with a tail end, eyes forward
-        p.add(Shape::convex_polygon(ellipse(body - fwd * r * 0.12, r * 0.62, r * 0.46, facing), dim(cloth), Stroke::new(1.5, dim(Color32::from_rgb(24, 18, 16)))));
-        p.add(Shape::convex_polygon(ellipse(body + fwd * r * 0.34, r * 0.3, r * 0.3, facing), dim(skin), Stroke::new(1.5, dim(Color32::from_rgb(24, 18, 16)))));
+        p.add(Shape::convex_polygon(ellipse(body - fwd * r * 0.12, r * 0.62, r * 0.46, facing), dim(cloth), Stroke::new(1.5_f32, dim(Color32::from_rgb(24, 18, 16)))));
+        p.add(Shape::convex_polygon(ellipse(body + fwd * r * 0.34, r * 0.3, r * 0.3, facing), dim(skin), Stroke::new(1.5_f32, dim(Color32::from_rgb(24, 18, 16)))));
         for sgn in [-1.0, 1.0] {
             p.circle_filled(body + fwd * r * 0.46 + side * r * 0.13 * sgn, (r * 0.06).max(1.0), dim(Color32::from_rgb(255, 226, 90)));
             p.line_segment([body + side * r * 0.4 * sgn, body + side * r * 0.62 * sgn + fwd * r * (0.2 + 0.12 * step * sgn)], Stroke::new((r * 0.12).max(1.5), dim(skin)));
@@ -145,7 +145,7 @@ fn draw_one(p: &Painter, c: Pos2, s: f32, t: &TokenView, facing: f32, walking: b
         let hand = body + side * r * 0.56 + fwd * r * (0.18 + 0.1 * step);
         p.line_segment([hand - fwd * r * 0.1, hand + fwd * r * 0.62], Stroke::new((r * 0.09).max(1.5), dim(Color32::from_rgb(208, 212, 220))));
         p.line_segment([body - side * r * 0.56, body - side * r * 0.56 + fwd * r * (0.2 - 0.1 * step)], Stroke::new((r * 0.16).max(2.0), dim(shade(cloth, 0.8))));
-        p.add(Shape::convex_polygon(ellipse(body, r * 0.3, r * 0.62, facing), dim(cloth), Stroke::new(1.5, dim(Color32::from_rgb(24, 18, 16)))));
+        p.add(Shape::convex_polygon(ellipse(body, r * 0.3, r * 0.62, facing), dim(cloth), Stroke::new(1.5_f32, dim(Color32::from_rgb(24, 18, 16)))));
         p.circle_filled(hand, (r * 0.11).max(1.5), dim(skin));
         p.circle_filled(body + fwd * r * 0.06, r * 0.27, dim(Color32::from_rgb(24, 18, 16)));
         p.circle_filled(body + fwd * r * 0.06, r * 0.23, dim(skin));
@@ -175,7 +175,7 @@ fn draw_one(p: &Painter, c: Pos2, s: f32, t: &TokenView, facing: f32, walking: b
         p.circle_stroke(c, r + s * (0.16 + 0.05 * pulse), Stroke::new((s * 0.06).max(2.0), alpha(Color32::from_rgb(255, 214, 70), 0.6 + 0.4 * pulse)));
     }
     if selected {
-        p.circle_stroke(c, r + s * 0.13, Stroke::new(2.0, Color32::WHITE));
+        p.circle_stroke(c, r + s * 0.13, Stroke::new(2.0_f32, Color32::WHITE));
     }
     if t.down || dead {
         let x = Stroke::new((s * if dead { 0.12 } else { 0.08 }).max(2.0), if dead { Color32::from_rgb(150, 20, 20) } else { Color32::from_rgb(220, 50, 50) });
@@ -183,7 +183,7 @@ fn draw_one(p: &Painter, c: Pos2, s: f32, t: &TokenView, facing: f32, walking: b
         p.line_segment([c + vec2(r, -r) * 0.6, c + vec2(-r, r) * 0.6], x);
     }
     if t.hidden {
-        p.extend(Shape::dashed_line(&arc(c, r + s * 0.2, 0.0, std::f32::consts::TAU), Stroke::new(1.5, Color32::from_rgb(214, 120, 255)), 4.0, 3.0));
+        p.extend(Shape::dashed_line(&arc(c, r + s * 0.2, 0.0, std::f32::consts::TAU), Stroke::new(1.5_f32, Color32::from_rgb(214, 120, 255)), 4.0, 3.0));
     }
     let conditions: Vec<&str> = t.conditions.iter().map(|c| c.as_str()).filter(|c| *c != dnd_core::model::DEAD).collect();
     if s < 14.0 {
