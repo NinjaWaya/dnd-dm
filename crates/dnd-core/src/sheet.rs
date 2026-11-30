@@ -25,6 +25,9 @@ pub struct SkillLine {
     pub bonus: i32,
     pub proficient: bool,
     pub expertise: bool,
+    /// Proficient before any expertise: the skills expertise may be picked from.
+    #[serde(default)]
+    pub trained: bool,
     pub notes: Vec<String>,
 }
 
@@ -85,6 +88,13 @@ pub struct FeatureLine {
     pub picks: u32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub chosen: Vec<String>,
+    /// For a feature that offers spells to pick: which ones it allows.
+    /// `picks` and `chosen` then count spells (ids) instead of feats.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spell_choice: Option<SpellChoice>,
+    /// Spells this feature grants outright.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spells: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -174,6 +184,9 @@ pub struct Sheet {
     /// always prepared and never counted against the limits.
     #[serde(default)]
     pub spells_granted: Vec<String>,
+    /// How many skills the character may pick for expertise (rogue, bard).
+    #[serde(default)]
+    pub expertise_picks: u32,
     /// Spell ranges in percent of what the spell says (target `spell.range`,
     /// e.g. a feat that doubles them sets 200).
     #[serde(default)]
@@ -282,6 +295,16 @@ impl<'a> Engine<'a> {
         self.push_mods(&f.modifiers, &format!("{source}: {}", f.name));
         self.grant_spells(&f.spells);
         self.features.push((source.to_string(), f.clone()));
+        if let Some(sc) = &f.spell_choice {
+            // spells the player picked for it ("one wizard cantrip of your choice")
+            let picked: Vec<String> = ch.choices.get(&f.name).cloned().unwrap_or_default();
+            for id in &picked {
+                match lib.spells.get(id) {
+                    Some(sp) if sc.allows(sp) => self.grant_spells(std::slice::from_ref(id)),
+                    _ => self.sheet.warnings.push(format!("{}: '{id}' is not {}", f.name, sc.describe())),
+                }
+            }
+        }
         if f.options.is_empty() {
             return;
         }
@@ -645,6 +668,7 @@ impl<'a> Engine<'a> {
                 bonus,
                 proficient: proficient || exp,
                 expertise: exp,
+                trained: proficient,
                 notes,
             });
             self.env.set(format!("skill.{}", s.key), bonus as f64);
@@ -778,6 +802,12 @@ impl<'a> Engine<'a> {
         // ---- features
         let feats = std::mem::take(&mut self.features);
         for (source, f) in feats {
+            if !f.expertise.trim().is_empty() {
+                match expr::eval_int(&f.expertise, &self.env) {
+                    Ok(v) => self.sheet.expertise_picks += v.max(0) as u32,
+                    Err(e) => self.sheet.warnings.push(format!("{}: expertise formula: {e}", f.name)),
+                }
+            }
             let uses = if f.uses.trim().is_empty() {
                 None
             } else {
@@ -789,7 +819,13 @@ impl<'a> Engine<'a> {
                     }
                 }
             };
-            let (picks, chosen) = if f.options.is_empty() {
+            let (picks, chosen) = if let Some(sc) = f.spell_choice.as_ref().filter(|_| f.options.is_empty()) {
+                let chosen = ch.choices.get(&f.name).cloned().unwrap_or_default();
+                if chosen.len() as u32 > sc.count {
+                    self.sheet.warnings.push(format!("{}: {} picked, {} allowed", f.name, chosen.len(), sc.count));
+                }
+                (sc.count, chosen)
+            } else if f.options.is_empty() {
                 (0, Vec::new())
             } else {
                 let n = if f.choose.trim().is_empty() {
@@ -819,6 +855,8 @@ impl<'a> Engine<'a> {
                 options: f.options.clone(),
                 picks,
                 chosen,
+                spell_choice: f.spell_choice.clone(),
+                spells: f.spells.clone(),
             });
         }
 

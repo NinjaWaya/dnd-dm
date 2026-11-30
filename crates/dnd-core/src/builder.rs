@@ -40,6 +40,41 @@ pub fn feature_options<'a>(lib: &'a Library, tag: &str) -> Vec<&'a Feat> {
     lib.feats.values().filter(|f| !f.hidden && f.tags.iter().any(|t| t == tag)).collect()
 }
 
+/// "a subclass", "an Arcane Tradition".
+pub fn a_or_an(word: &str) -> String {
+    let vowel = word.trim_start().chars().next().map(|c| "aeiouAEIOU".contains(c)).unwrap_or(false);
+    format!("{} {word}", if vowel { "an" } else { "a" })
+}
+
+/// Skills a character has without a class pick, (skill key, where from):
+/// the background's, then any a race trait, feature, option or feat grants.
+pub fn granted_skills(lib: &Library, ch: &Character, sheet: &crate::sheet::Sheet) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    if let Some(bg) = lib.backgrounds.get(&ch.background) {
+        for k in &bg.skill_proficiencies {
+            let k = k.trim().to_lowercase().replace([' ', '-'], "_");
+            if !out.iter().any(|(x, _)| *x == k) {
+                out.push((k, bg.name.clone()));
+            }
+        }
+    }
+    for t in sheet.trace.iter().filter(|t| t.applied && t.op == "grant") {
+        if let Some(k) = t.target.strip_prefix("proficiency.skill.") {
+            if !out.iter().any(|(x, _)| x == k) {
+                out.push((k.to_string(), t.source.clone()));
+            }
+        }
+    }
+    out
+}
+
+/// The spells a feature's spell choice lets the player pick, by name.
+pub fn spell_choice_options<'a>(lib: &'a Library, choice: &SpellChoice) -> Vec<&'a Spell> {
+    let mut v: Vec<&Spell> = lib.spells.values().filter(|s| choice.allows(s)).collect();
+    v.sort_by(|a, b| a.name.cmp(&b.name));
+    v
+}
+
 /// The character text field a background suggestion table fills.
 pub fn suggestion_field<'a>(ch: &'a mut Character, fills: &str) -> Option<&'a mut String> {
     Some(match fills {
@@ -348,7 +383,8 @@ pub fn roll_level_hit_points(die: u32, rng: &mut crate::Rng) -> u32 {
 
 /// The per-level hit die results a player sent, checked: one entry per
 /// level up to `level` (index 0 is 1st level, which always takes the whole
-/// die), each from 1 to the die. Empty (every level at the average) stays
+/// die), each from the average to the die (anything lower counts as the
+/// average). Empty (every level at the average) stays
 /// empty; a missing level takes the average.
 pub fn level_hit_points(class: &Class, level: u32, sent: &[u32]) -> Result<Vec<u32>, String> {
     let die = class.hit_die.max(1);
@@ -358,7 +394,8 @@ pub fn level_hit_points(class: &Class, level: u32, sent: &[u32]) -> Result<Vec<u
     let mut out = vec![die];
     for lvl in 1..level as usize {
         let r = sent.get(lvl).copied().unwrap_or(0);
-        let r = if r == 0 { hit_die_average(die) } else { r };
+        // never under the average (0 means the average)
+        let r = r.max(hit_die_average(die));
         if r > die {
             return Err(format!("hit points for level {}: 1 to {} on a d{die}", lvl + 1, die));
         }
@@ -492,6 +529,23 @@ fn gear_item(text: &str, items: &BTreeMap<String, String>) -> GearItem {
     }
 }
 
+/// One starting-equipment option in words, library ids turned into item
+/// names: "2 Handaxe + Explorer's Pack".
+pub fn gear_option_text(o: &GearOption, items: &BTreeMap<String, String>) -> String {
+    o.items
+        .iter()
+        .map(|g| {
+            let name = g.item.as_ref().and_then(|id| items.get(id)).cloned().unwrap_or_else(|| g.text.clone());
+            if g.qty > 1 || g.coins.is_some() {
+                format!("{} {name}", g.qty)
+            } else {
+                name
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" + ")
+}
+
 /// The ways one starting-equipment line can be taken. Options are separated
 /// by "or"; the things inside an option by "+", "and" or commas. Words that
 /// name a library item (by id or name) become that item, anything else is
@@ -586,7 +640,7 @@ pub fn prepare_player_character(lib: &Library, campaign: &Campaign, player: &str
         None
     } else {
         let want = up_class.and_then(|c| c.subclass.clone()).unwrap_or_default();
-        Some(subs.iter().find(|s| s.id == want).ok_or_else(|| format!("pick a {}", if class.subclass_label.is_empty() { "subclass" } else { &class.subclass_label }))?.id.clone())
+        Some(subs.iter().find(|s| s.id == want).ok_or_else(|| format!("pick {}", a_or_an(if class.subclass_label.is_empty() { "subclass" } else { &class.subclass_label })))?.id.clone())
     };
 
     let allowed = skill_options(class, &lib.rules);
@@ -679,6 +733,41 @@ pub fn prepare_player_character(lib: &Library, campaign: &Campaign, player: &str
             ch.choices.insert(f.name.clone(), picked);
         }
     }
+    // spells a feature lets them pick (the high elf's cantrip)
+    for f in sheet.features.iter().filter(|f| f.options.is_empty()) {
+        let Some(sc) = &f.spell_choice else { continue };
+        let mut picked: Vec<String> = Vec::new();
+        for id in up.choices.get(&f.name).map(|v| v.as_slice()).unwrap_or(&[]) {
+            if !lib.spells.get(id).map(|s| sc.allows(s)).unwrap_or(false) {
+                return Err(format!("{}: '{id}' is not {}", f.name, sc.describe()));
+            }
+            if !picked.contains(id) {
+                picked.push(id.clone());
+            }
+        }
+        if picked.len() as u32 > sc.count {
+            return Err(format!("{}: pick at most {}", f.name, sc.count));
+        }
+        if !picked.is_empty() {
+            ch.choices.insert(f.name.clone(), picked);
+        }
+    }
+    // expertise: from skills they are proficient in (after the picks above,
+    // which can give skills), no more than their features allow
+    let sheet = crate::sheet::derive(&ch, lib);
+    let mut expertise: Vec<String> = Vec::new();
+    for k in up.expertise.iter().map(|k| k.trim()).filter(|k| !k.is_empty()) {
+        if !sheet.skills.iter().any(|s| s.key == k && s.trained) {
+            return Err(format!("expertise in '{k}' needs proficiency in that skill"));
+        }
+        if !expertise.iter().any(|e| e == k) {
+            expertise.push(k.to_string());
+        }
+    }
+    if expertise.len() as u32 > sheet.expertise_picks {
+        return Err(format!("you may pick {} skill(s) for expertise", sheet.expertise_picks));
+    }
+    ch.expertise = expertise;
     ch.xp = lib.rules.xp_thresholds.get(level as usize - 1).copied().unwrap_or(0);
     let (inventory, currency) = starting_gear(&gear_lines(class, background), cx.gear, &item_names(lib));
     ch.inventory = inventory;
@@ -816,6 +905,59 @@ mod tests {
     }
 
     #[test]
+    fn expertise_is_checked() {
+        let mut lib = lib();
+        let mut rogue = lib.classes.get("rogue").unwrap().clone();
+        rogue.features.push(Feature { name: "Expertise".into(), level: 1, expertise: "if(class.rogue.level >= 6, 4, 2)".into(), ..Default::default() });
+        lib.insert(Entry::Class(rogue), None);
+        let camp = Campaign::new("T");
+        let with = |picks: &[&str]| {
+            let mut up = upload();
+            up.expertise = picks.iter().map(|s| s.to_string()).collect();
+            prepare_player_character(&lib, &camp, "Sam", &up, &cx(1))
+        };
+        let ch = with(&["stealth", "deception"]).unwrap();
+        assert_eq!(ch.expertise, vec!["stealth".to_string(), "deception".to_string()]);
+        let s = crate::sheet::derive(&ch, &lib);
+        assert_eq!(s.expertise_picks, 2);
+        assert!(s.skills.iter().find(|k| k.key == "stealth").unwrap().expertise);
+        assert!(with(&["acrobatics"]).is_err(), "not proficient in it");
+        let mut up = upload();
+        up.skill_proficiencies = vec!["stealth".into(), "deception".into(), "acrobatics".into()];
+        up.expertise = vec!["stealth".into(), "deception".into(), "acrobatics".into()];
+        assert!(prepare_player_character(&lib, &camp, "Sam", &up, &cx(1)).is_err(), "too many");
+        // four at 6th level
+        let mut ch = ch;
+        ch.classes[0].level = 6;
+        assert_eq!(crate::sheet::derive(&ch, &lib).expertise_picks, 4);
+    }
+
+    #[test]
+    fn spell_choices_are_checked() {
+        let mut lib = lib();
+        let mut rogue = lib.classes.get("rogue").unwrap().clone();
+        rogue.features.push(Feature { name: "Cantrip".into(), level: 1, spell_choice: Some(SpellChoice { count: 1, list: "wizard".into(), level: 0 }), ..Default::default() });
+        lib.insert(Entry::Class(rogue), None);
+        let spell = |id: &str, level: u32, class: &str| Spell { id: id.into(), name: id.into(), level, classes: vec![class.into()], ..Default::default() };
+        lib.insert(Entry::Spell(spell("fire_bolt", 0, "wizard")), None);
+        lib.insert(Entry::Spell(spell("light", 0, "wizard")), None);
+        lib.insert(Entry::Spell(spell("guidance", 0, "cleric")), None);
+        lib.insert(Entry::Spell(spell("shield", 1, "wizard")), None);
+        let camp = Campaign::new("T");
+        let with = |picks: &[&str]| {
+            let mut up = upload();
+            up.choices.insert("Cantrip".into(), picks.iter().map(|s| s.to_string()).collect());
+            prepare_player_character(&lib, &camp, "Sam", &up, &cx(1))
+        };
+        let ch = with(&["fire_bolt"]).unwrap();
+        assert_eq!(ch.choices.get("Cantrip"), Some(&vec!["fire_bolt".to_string()]));
+        assert!(crate::sheet::derive(&ch, &lib).spells_granted.contains(&"fire_bolt".to_string()));
+        assert!(with(&["fire_bolt", "light"]).is_err(), "too many picks");
+        assert!(with(&["guidance"]).is_err(), "another class's list");
+        assert!(with(&["shield"]).is_err(), "not a cantrip");
+    }
+
+    #[test]
     fn illegal_choices_are_refused() {
         let lib = lib();
         let camp = Campaign::new("T");
@@ -927,11 +1069,11 @@ mod tests {
         let mut up = upload();
         up.classes[0].level = 3;
         up.classes[0].subclass = Some("thief".into());
-        // rogue d8, con 13 (+1): 8+1, then 8+1 and 2+1
+        // rogue d8, con 13 (+1): 8+1, then 8+1 and 2+1, but a 2 is under the average (5) and counts as 5
         up.classes[0].hp_rolls = vec![0, 8, 2];
         let ch = prepare_player_character(&lib, &camp, "Sam", &up, &cx(1)).unwrap();
-        assert_eq!(ch.classes[0].hp_rolls, vec![8, 8, 2]);
-        assert_eq!(crate::sheet::derive(&ch, &lib).hp_max, 9 + 9 + 3);
+        assert_eq!(ch.classes[0].hp_rolls, vec![8, 8, 5]);
+        assert_eq!(crate::sheet::derive(&ch, &lib).hp_max, 9 + 9 + 6);
         // nothing sent: the average (5 on a d8) for every level after the first
         up.classes[0].hp_rolls.clear();
         let ch = prepare_player_character(&lib, &camp, "Sam", &up, &cx(1)).unwrap();

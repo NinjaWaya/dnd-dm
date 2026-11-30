@@ -20,7 +20,8 @@ from = ["acrobatics", "athletics", "deception", "insight", "intimidation", "inve
 [[features]]
 name = "Expertise"
 level = 1
-description = "Choose two skill proficiencies (or one plus thieves' tools): your proficiency bonus is doubled for them. Two more at 6th level. Tick them on the Build tab."
+description = "Choose two of your skill proficiencies: your proficiency bonus is doubled for checks with them. Choose two more at 6th level. (The rules also allow thieves' tools in place of a skill; ask your DM.)"
+expertise = "if(class.rogue.level >= 6, 4, 2)"
 
 [[features]]
 name = "Sneak Attack"

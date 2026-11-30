@@ -456,6 +456,111 @@ fn book(app: &mut PlayerApp, ui: &mut egui::Ui, s: &Sheet, lib: &Library) {
 
 /// The spell part of the character builder. Keeps `draft.spells` legal for
 /// the class it has now and returns what is still open to choose.
+/// The spells the race and features give, for the character builder: the
+/// ones given outright (with what gives them), and a pick for each feature
+/// that lets the player choose ("one wizard cantrip of your choice"), kept
+/// in `draft.choices` under the feature's name. Returns the picks still open.
+pub fn feature_section(ui: &mut egui::Ui, lib: &Library, draft: &mut Character, sheet: &Sheet, open: &mut String) -> Vec<String> {
+    let given: Vec<(&str, &str, &Spell)> = sheet
+        .features
+        .iter()
+        .flat_map(|f| f.spells.iter().filter_map(|id| lib.spells.get(id).filter(|s| !s.hidden)).map(move |s| (f.source.as_str(), f.name.as_str(), s)))
+        .collect();
+    let picks: Vec<_> = sheet.features.iter().filter(|f| f.options.is_empty() && f.spell_choice.is_some()).collect();
+    // race magic that comes later (tiefling: hellish rebuke at level 3)
+    let level = draft.total_level();
+    let later: Vec<(u32, &Spell)> = lib
+        .species
+        .get(&draft.species)
+        .map(|sp| sp.traits.iter().filter(|t| t.level > level).flat_map(|t| t.spells.iter().filter_map(|id| lib.spells.get(id).filter(|s| !s.hidden)).map(move |s| (t.level, s))).collect())
+        .unwrap_or_default();
+    if given.is_empty() && picks.is_empty() && later.is_empty() {
+        return Vec::new();
+    }
+    theme::section(ui, "Spells from your race and features");
+    ui.label(theme::muted("Always ready, and they don't count against the spells your class lets you learn or prepare.").small());
+    let mut still = Vec::new();
+    if !given.is_empty() || !later.is_empty() {
+        theme::card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            for (source, feature, s) in &given {
+                let label = if s.level > 0 { format!("{} · L{}", s.name, s.level) } else { format!("{} · cantrip", s.name) };
+                let r = ui.add(egui::Button::new(egui::RichText::new(label).size(15.0)).selected(*open == s.id));
+                if r.clicked() {
+                    *open = if *open == s.id { String::new() } else { s.id.clone() };
+                }
+                ui.label(theme::muted(format!("from {source}: {feature}")).small());
+            }
+            for (at, s) in &later {
+                ui.label(theme::muted(format!("{} · L{}: from character level {at}", s.name, s.level)).small());
+            }
+            if let Some((_, _, s)) = given.iter().find(|(_, _, s)| s.id == *open) {
+                spell_card(ui, s);
+            }
+        });
+    }
+    for f in picks {
+        let Some(sc) = &f.spell_choice else { continue };
+        let options = dnd_core::builder::spell_choice_options(lib, sc);
+        let mut picked: Vec<String> = draft.choices.get(&f.name).cloned().unwrap_or_default();
+        picked.retain(|id| options.iter().any(|o| &o.id == id));
+        theme::card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            let n = picked.len();
+            ui.label(egui::RichText::new(format!("{}: choose {}  {n} of {}", f.source, sc.describe(), sc.count)).strong().color(if n as u32 == sc.count { theme::GOOD } else { theme::ORANGE }));
+            if !f.description.is_empty() {
+                ui.label(theme::muted(&f.description).small());
+            }
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().button_padding = egui::vec2(10.0, 7.0);
+                for s in &options {
+                    let on = picked.contains(&s.id);
+                    // a spell the character already has from elsewhere would be a wasted pick
+                    let have = !on && (sheet.spells_granted.contains(&s.id) || draft.spells.known.contains(&s.id));
+                    let text = egui::RichText::new(&s.name).size(15.0).color(if on { egui::Color32::BLACK } else { theme::TEXT });
+                    let r = ui.add_enabled(!have, egui::Button::new(text).fill(if on { theme::ORANGE } else { theme::CARD }));
+                    if r.clicked() {
+                        if on {
+                            picked.retain(|x| x != &s.id);
+                        } else if (picked.len() as u32) < sc.count {
+                            picked.push(s.id.clone());
+                        } else if sc.count == 1 {
+                            // one pick: tapping another swaps it
+                            picked = vec![s.id.clone()];
+                        }
+                        *open = s.id.clone();
+                    }
+                }
+            });
+            if let Some(s) = options.iter().find(|s| s.id == *open) {
+                spell_card(ui, s);
+            }
+        });
+        if (picked.len() as u32) < sc.count {
+            still.push(format!("{} ({} more spell)", f.name, sc.count - picked.len() as u32));
+        }
+        if picked.is_empty() {
+            draft.choices.remove(&f.name);
+        } else {
+            draft.choices.insert(f.name.clone(), picked);
+        }
+    }
+    still
+}
+
+/// A spell's name, numbers and text, in a card of its own.
+fn spell_card(ui: &mut egui::Ui, s: &Spell) {
+    theme::card().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.label(egui::RichText::new(&s.name).strong());
+        let e = effect(s);
+        if !e.is_empty() {
+            ui.label(theme::accent(e).small());
+        }
+        details(ui, s);
+    });
+}
+
 pub fn builder_section(ui: &mut egui::Ui, lib: &Library, draft: &mut Character, sheet: &Sheet, open: &mut String, free: bool) -> Vec<String> {
     if sheet.spellcasting.is_empty() {
         draft.spells.known.clear();
@@ -512,12 +617,12 @@ pub fn builder_section(ui: &mut egui::Ui, lib: &Library, draft: &mut Character, 
     };
 
     // cantrips
-    let cantrips: Vec<&Spell> = all.iter().copied().filter(|s| s.level == 0 && allowed(s)).collect();
+    let cantrips: Vec<&Spell> = all.iter().copied().filter(|s| s.level == 0 && allowed(s) && !sheet.spells_granted.contains(&s.id)).collect();
     let n = draft.spells.known.iter().filter(|id| is_cantrip(id)).count();
     group(ui, "Cantrips", "Small spells you can cast as often as you like.", cantrips, &mut draft.spells.known, n, cantrip_max, open);
     // spellbook / spells known
     if book {
-        let spells: Vec<&Spell> = all.iter().copied().filter(|s| s.level > 0 && allowed(s)).collect();
+        let spells: Vec<&Spell> = all.iter().copied().filter(|s| s.level > 0 && allowed(s) && !sheet.spells_granted.contains(&s.id)).collect();
         let n = draft.spells.known.iter().filter(|id| !is_cantrip(id)).count();
         group(ui, if prepared_max > 0 { "Spellbook" } else { "Spells known" }, "The spells your character has learned.", spells, &mut draft.spells.known, n, spell_max, open);
     }

@@ -121,6 +121,59 @@ pub struct Feature {
     /// against the prepared or known limits (domain spells, racial magic).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub spells: Vec<String>,
+    /// Spells the player picks for this feature, e.g. the high elf's
+    /// `spell_choice = { count = 1, list = "wizard", level = 0 }`. The picks
+    /// are stored in `Character.choices` under this feature's name and are
+    /// granted like `spells`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spell_choice: Option<SpellChoice>,
+    /// How many skills this feature lets the player pick for expertise
+    /// (formula), e.g. the rogue's `"if(class.rogue.level >= 6, 4, 2)"`.
+    /// The picks are the character's `expertise`, from skills they are
+    /// proficient in.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub expertise: String,
+}
+
+/// A pick of spells a feature offers: how many, from which class's list
+/// (empty means any list) and of which spell level (0 is a cantrip).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct SpellChoice {
+    #[serde(default = "one")]
+    pub count: u32,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub list: String,
+    #[serde(default)]
+    pub level: u32,
+}
+
+impl SpellChoice {
+    /// "a wizard cantrip", "2 1st-level druid spells".
+    pub fn describe(&self) -> String {
+        let list = if self.list.is_empty() { String::new() } else { format!("{} ", self.list) };
+        let what = if self.level == 0 { format!("{list}cantrip") } else { format!("{} {list}spell", ordinal_level(self.level)) };
+        if self.count == 1 {
+            format!("one {what}")
+        } else {
+            format!("{} {what}s", self.count)
+        }
+    }
+
+    /// Whether a spell is one this choice allows.
+    pub fn allows(&self, spell: &Spell) -> bool {
+        !spell.hidden && spell.level == self.level && (self.list.is_empty() || spell.classes.iter().any(|c| c == &self.list))
+    }
+}
+
+/// "1st-level", "2nd-level", ...
+pub fn ordinal_level(n: u32) -> String {
+    let suffix = match (n % 10, n % 100) {
+        (1, x) if x != 11 => "st",
+        (2, x) if x != 12 => "nd",
+        (3, x) if x != 13 => "rd",
+        _ => "th",
+    };
+    format!("{n}{suffix}-level")
 }
 
 fn one() -> u32 {

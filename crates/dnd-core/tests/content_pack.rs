@@ -110,6 +110,34 @@ fn choices_and_granted_spells_work_on_real_characters() {
     let s = derive(&tf, &lib);
     assert!(s.spells_granted.contains(&"hellish_rebuke".to_string()) && !s.spells_granted.contains(&"darkness".to_string()));
 
+    // high elf: picks one wizard cantrip, granted like racial magic
+    let mut el = Character::new("e", "E");
+    el.species = "elf".into();
+    el.classes = vec![ClassLevel { class: "fighter".into(), level: 1, ..Default::default() }];
+    let s = derive(&el, &lib);
+    let line = s.features.iter().find(|f| f.name == "Cantrip").unwrap();
+    assert_eq!((line.picks, line.spell_choice.as_ref().map(|c| c.list.as_str())), (1, Some("wizard")));
+    el.choices.insert("Cantrip".into(), vec!["fire_bolt".into()]);
+    let s = derive(&el, &lib);
+    assert!(s.spells_granted.contains(&"fire_bolt".to_string()) && s.warnings.is_empty(), "{:?}", s.warnings);
+    // skills that come without a class pick, with where they come from
+    el.background = "acolyte".into();
+    let s = derive(&el, &lib);
+    let given = dnd_core::builder::granted_skills(&lib, &el, &s);
+    let keys: Vec<&str> = given.iter().map(|(k, _)| k.as_str()).collect();
+    assert_eq!(keys, vec!["insight", "religion", "perception"], "{given:?}");
+    assert_eq!(given[0].1, "Acolyte");
+    assert!(given[2].1.starts_with("Elf (High)"), "{given:?}");
+    let mut ho = Character::new("h", "H");
+    ho.species = "half_orc".into();
+    let s = derive(&ho, &lib);
+    assert!(dnd_core::builder::granted_skills(&lib, &ho, &s).iter().any(|(k, _)| k == "intimidation"));
+    el.background.clear();
+    // not a wizard cantrip: not granted, and flagged
+    el.choices.insert("Cantrip".into(), vec!["guidance".into()]);
+    let s = derive(&el, &lib);
+    assert!(!s.spells_granted.contains(&"guidance".to_string()) && !s.warnings.is_empty());
+
     // monk unarmored defense + movement, barbarian unarmored defense
     let mut mk = Character::new("m", "M");
     mk.classes = vec![ClassLevel { class: "monk".into(), level: 6, ..Default::default() }];

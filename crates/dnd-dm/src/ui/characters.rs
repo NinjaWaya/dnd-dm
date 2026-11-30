@@ -1,7 +1,7 @@
 //! Character builder and live sheet.
 
 use crate::app::DmApp;
-use crate::ui::{bonus, checked_combo, entry_combo, flag, heading, list_edit, BAD};
+use crate::ui::{bonus, checked_combo, entry_combo, flag, heading, BAD};
 use dnd_core::requirements::{self, reasons, Area};
 use dnd_core::model::*;
 use dnd_core::{derive, Library, Sheet};
@@ -31,6 +31,9 @@ pub struct CharState {
     pub spell_filter: String,
     pub show_trace: bool,
     pub confirm_delete: bool,
+    /// Starting-equipment picks on the Build tab, and the character they are for.
+    pub gear_choices: Vec<usize>,
+    pub gear_for: String,
 }
 
 pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
@@ -357,6 +360,46 @@ fn build_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, st: &mut Char
         }
     }
 
+    // spells a race or feature lets the character pick (the high elf's wizard cantrip)
+    let spell_picks: Vec<_> = sheet.features.iter().filter(|f| f.options.is_empty() && f.spell_choice.is_some()).collect();
+    if !spell_picks.is_empty() {
+        heading(ui, "Spell choices (race and features)");
+        for f in spell_picks {
+            let Some(sc) = &f.spell_choice else { continue };
+            // the allowed spells, plus anything already picked so a bad pick still shows (in red)
+            let mut opts: Vec<(String, String)> = dnd_core::builder::spell_choice_options(lib, sc).iter().map(|s| (s.id.clone(), s.name.clone())).collect();
+            let mut slots: Vec<String> = ch.choices.get(&f.name).cloned().unwrap_or_default();
+            for id in &slots {
+                if !opts.iter().any(|(o, _)| o == id) {
+                    opts.push((id.clone(), lib.spells.get(id).map(|s| s.name.clone()).unwrap_or_else(|| id.clone())));
+                }
+            }
+            let n = (sc.count as usize).max(slots.len());
+            slots.resize(n, String::new());
+            let mut changed = false;
+            ui.label(egui::RichText::new(format!("{} ({}): choose {}", f.name, f.source, sc.describe())).strong()).on_hover_text(&f.description);
+            ui.horizontal_wrapped(|ui| {
+                ui.add_space(12.0);
+                for (i, slot) in slots.iter_mut().enumerate() {
+                    changed |= checked_combo(ui, ("spell_choice", &f.name, i), slot, &opts, "— choose —", lib, Kind::Spell, |id| reasons(&problems, Area::Choice, id));
+                }
+            });
+            if changed {
+                let mut picked: Vec<String> = Vec::new();
+                for s in slots.into_iter().filter(|s| !s.is_empty()) {
+                    if !picked.contains(&s) {
+                        picked.push(s);
+                    }
+                }
+                if picked.is_empty() {
+                    ch.choices.remove(&f.name);
+                } else {
+                    ch.choices.insert(f.name.clone(), picked);
+                }
+            }
+        }
+    }
+
     heading(ui, "Advancements (ASI / feats at class levels)");
     // class options (tag `option`) are picked above, not as general feats
     let feats: Vec<(String, String)> = lib.list(Kind::Feat).into_iter().filter(|(id, _)| lib.feats.get(id).map(|f| !dnd_core::builder::is_option_feat(f)).unwrap_or(true)).collect();
@@ -460,7 +503,7 @@ fn build_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, st: &mut Char
         }
     });
     ui.horizontal_wrapped(|ui| {
-        ui.label("Expertise:");
+        ui.label(format!("Expertise ({} of {} from features):", ch.expertise.iter().filter(|k| !k.is_empty()).count(), sheet.expertise_picks));
         for s in sheet.skills.iter().filter(|s| s.proficient) {
             let mut on = ch.expertise.contains(&s.key);
             if ui.checkbox(&mut on, &s.name).changed() {
@@ -473,9 +516,153 @@ fn build_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, st: &mut Char
         }
     });
 
-    heading(ui, "Other proficiencies");
-    list_edit(ui, "Tools", &mut ch.tool_proficiencies);
-    list_edit(ui, "Languages", &mut ch.languages);
+    let species = lib.species.get(&ch.species);
+    let background = lib.backgrounds.get(&ch.background);
+    let class = ch.classes.first().and_then(|c| lib.classes.get(&c.class));
+
+    // ---- languages: the race and background's, then a pick for each free choice
+    heading(ui, "Languages");
+    {
+        let fixed = dnd_core::builder::fixed_languages(species, background);
+        let slots = dnd_core::builder::language_slots(species, background);
+        let all: Vec<String> = lib.rules.languages.clone();
+        let given = |l: &str| fixed.iter().any(|(x, _)| x.eq_ignore_ascii_case(l));
+        let picks: Vec<String> = ch.languages.iter().filter(|l| !given(l)).cloned().collect();
+        let names = |chosen: &[String]| -> Vec<(String, String)> {
+            let mut v: Vec<(String, String)> = all.iter().filter(|l| !given(l)).map(|l| (l.clone(), l.clone())).collect();
+            // a language the rules list doesn't have still shows
+            for c in chosen.iter().filter(|c| !c.is_empty() && !all.contains(c)) {
+                v.push((c.clone(), c.clone()));
+            }
+            v
+        };
+        if let Some(new) = pick_rows(ui, "lang", &fixed, &slots.iter().map(|from| (format!("choice from {from}"), names(&picks))).collect::<Vec<_>>(), &picks, names(&picks)) {
+            ch.languages = new;
+        }
+    }
+
+    // ---- tools: the race, class and background's, then a pick for each choice
+    heading(ui, "Tools");
+    {
+        let (fixed, slots) = dnd_core::builder::tool_grants(&lib.rules, species, class, background);
+        let given = |t: &str| fixed.iter().any(|(x, _)| x.eq_ignore_ascii_case(t));
+        let picks: Vec<String> = ch.tool_proficiencies.iter().filter(|t| !given(t)).cloned().collect();
+        let as_opts = |v: Vec<String>, chosen: &[String]| -> Vec<(String, String)> {
+            let mut o: Vec<(String, String)> = v.into_iter().map(|t| (t.clone(), t)).collect();
+            for c in chosen.iter().filter(|c| !c.is_empty()) {
+                if !o.iter().any(|(x, _)| x == c) {
+                    o.push((c.clone(), c.clone()));
+                }
+            }
+            o
+        };
+        let all: Vec<String> = lib.rules.tools.iter().map(|t| t.name.clone()).filter(|t| !given(t)).collect();
+        let slot_rows: Vec<(String, Vec<(String, String)>)> = slots.iter().map(|s| (format!("{} from {}", s.label, s.from), as_opts(s.options.clone(), &picks))).collect();
+        if let Some(new) = pick_rows(ui, "tool", &fixed, &slot_rows, &picks, as_opts(all, &picks)) {
+            ch.tool_proficiencies = new;
+        }
+    }
+
+    // ---- starting equipment: pick an option per line, then add it all to the inventory
+    if let Some(c) = class {
+        let lines = dnd_core::builder::gear_lines(c, background);
+        if !lines.is_empty() {
+            heading(ui, "Starting equipment");
+            if st.gear_for != ch.id {
+                st.gear_for = ch.id.clone();
+                st.gear_choices.clear();
+            }
+            st.gear_choices.resize(lines.len(), 0);
+            let items = dnd_core::builder::item_names(lib);
+            ui.label(egui::RichText::new(format!("From {}{}. Pick one option per line, then add it to the inventory.", c.name, background.map(|b| format!(" and {}", b.name)).unwrap_or_default())).weak());
+            for (i, line) in lines.iter().enumerate() {
+                let options = dnd_core::builder::gear_options(line, &items);
+                if st.gear_choices[i] >= options.len() {
+                    st.gear_choices[i] = 0;
+                }
+                ui.horizontal_wrapped(|ui| {
+                    ui.add_space(12.0);
+                    if options.len() <= 1 {
+                        if let Some(o) = options.first() {
+                            ui.label(format!("• {}", dnd_core::builder::gear_option_text(o, &items)));
+                        }
+                    } else {
+                        for (n, o) in options.iter().enumerate() {
+                            ui.radio_value(&mut st.gear_choices[i], n, dnd_core::builder::gear_option_text(o, &items));
+                        }
+                    }
+                });
+            }
+            ui.horizontal_wrapped(|ui| {
+                if ui.button("➕ Add starting equipment to inventory").clicked() {
+                    let (inv, money) = dnd_core::builder::starting_gear(&lines, &st.gear_choices, &items);
+                    ch.inventory.extend(inv);
+                    ch.currency.cp += money.cp;
+                    ch.currency.sp += money.sp;
+                    ch.currency.ep += money.ep;
+                    ch.currency.gp += money.gp;
+                    ch.currency.pp += money.pp;
+                }
+                if !ch.inventory.is_empty() {
+                    ui.label(egui::RichText::new(format!("adds to the {} item(s) already in the inventory", ch.inventory.len())).weak());
+                }
+            });
+        }
+    }
+}
+
+/// Proficiencies given outright (ticked, with where from), a dropdown for
+/// each free choice, then any extras the DM gave beyond the rules (each
+/// with a remove button). Returns the new list of picks when one changed:
+/// slot picks first in order (blank until chosen), then the extras.
+fn pick_rows(ui: &mut egui::Ui, salt: &str, fixed: &[(String, String)], slots: &[(String, Vec<(String, String)>)], picks: &[String], all: Vec<(String, String)>) -> Option<Vec<String>> {
+    let mut rows: Vec<String> = picks.to_vec();
+    let n = slots.len().max(rows.len());
+    rows.resize(n, String::new());
+    let mut changed = false;
+    let mut remove: Option<usize> = None;
+    ui.horizontal_wrapped(|ui| {
+        for (name, from) in fixed {
+            ui.label(format!("✓ {name}")).on_hover_text(format!("from {from}"));
+            ui.label(egui::RichText::new(format!("({from})")).weak().small());
+            ui.add_space(8.0);
+        }
+        if fixed.is_empty() && slots.is_empty() {
+            ui.label(egui::RichText::new("None from the race, class or background.").weak());
+        }
+    });
+    for i in 0..n {
+        ui.horizontal_wrapped(|ui| {
+            ui.add_space(12.0);
+            let (label, opts) = match slots.get(i) {
+                Some((label, opts)) => (label.clone(), opts.clone()),
+                None => ("extra (beyond the rules)".to_string(), all.clone()),
+            };
+            // not one already picked in another row
+            let opts: Vec<(String, String)> = opts.into_iter().filter(|(id, _)| *id == rows[i] || !rows.iter().enumerate().any(|(j, r)| j != i && r == id)).collect();
+            changed |= crate::ui::id_combo(ui, (salt, i), &mut rows[i], &opts, "— choose —");
+            ui.label(egui::RichText::new(&label).weak());
+            if i >= slots.len() && ui.button("✖").clicked() {
+                remove = Some(i);
+            }
+            if i < slots.len() && rows[i].is_empty() {
+                ui.label(egui::RichText::new("not chosen yet").color(crate::ui::theme::ORANGE));
+            }
+        });
+    }
+    if let Some(i) = remove {
+        rows.remove(i);
+        changed = true;
+    }
+    if ui.button("➕ Add extra").clicked() {
+        rows.push(String::new());
+        changed = true;
+    }
+    if !changed {
+        return None;
+    }
+    // blanks stay: an open choice, or an extra row about to be filled
+    Some(rows)
 }
 
 fn stat_box(ui: &mut egui::Ui, label: &str, value: &str, sub: &str) {
@@ -759,6 +946,17 @@ fn spells_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, st: &mut Cha
     let s = derive(ch, lib);
     if s.spellcasting.is_empty() {
         ui.label("No spellcasting class. (Classes or subclasses get a [spellcasting] table in their TOML.)");
+    }
+    // from the race and features (racial magic, domain spells, picks on the Build tab)
+    if !s.spells_granted.is_empty() {
+        heading(ui, "Granted spells (always ready, not counted)");
+        ui.horizontal_wrapped(|ui| {
+            for id in &s.spells_granted {
+                let name = lib.spells.get(id).map(|sp| if sp.level == 0 { format!("{} (cantrip)", sp.name) } else { format!("{} (L{})", sp.name, sp.level) }).unwrap_or_else(|| id.clone());
+                ui.label(name);
+                dnd_mapview::help::entry(ui, lib, Kind::Spell, id);
+            }
+        });
     }
     // counts over the limit (you may; it just shows in red)
     for p in requirements::check_with(lib, ch, &s).iter().filter(|p| p.area == Area::Spell && p.key.is_empty()) {

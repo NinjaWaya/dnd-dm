@@ -176,6 +176,29 @@ pub fn check_with(lib: &Library, ch: &Character, sheet: &Sheet) -> Vec<Problem> 
             }
         }
     }
+    // spells a feature lets the character pick (the high elf's cantrip)
+    for f in sheet.features.iter().filter(|f| f.options.is_empty()) {
+        let Some(sc) = &f.spell_choice else { continue };
+        if f.chosen.len() as u32 > sc.count {
+            add(Area::Choice, &f.name, format!("{}: {} picked, {} allowed", f.name, f.chosen.len(), sc.count));
+        }
+        for id in &f.chosen {
+            if !lib.spells.get(id).map(|s| sc.allows(s)).unwrap_or(false) {
+                add(Area::Choice, id, format!("{}: '{id}' is not {}", f.name, sc.describe()));
+            }
+        }
+    }
+
+    // ---- expertise: from proficient skills, no more than the features allow
+    let picked: Vec<&String> = ch.expertise.iter().filter(|k| !k.trim().is_empty()).collect();
+    if picked.len() as u32 > sheet.expertise_picks {
+        add(Area::Skill, "expertise", format!("expertise in {} skill(s), {} allowed", picked.len(), sheet.expertise_picks));
+    }
+    for k in picked {
+        if !sheet.skills.iter().any(|s| &s.key == k && s.trained) {
+            add(Area::Skill, k, format!("expertise in {k} without proficiency in it"));
+        }
+    }
 
     // ---- feats
     for id in ch.all_feats() {

@@ -24,8 +24,12 @@ pub struct UiState {
     pub hp_open: bool,
     /// Which page the "More" button opened last (dice, features and notes, settings).
     pub more_tab: Option<crate::app::Tab>,
-    /// The builder's status line was tapped: scroll down to "The DM's copy".
-    pub scroll_to_dm: bool,
+    /// The builder tab on show.
+    pub create_tab: create::CreateTab,
+    /// What each builder tab still needs, as the form last counted it (for the tab strip).
+    pub create_status: create::TabStatus,
+    /// The builder tab changed: the page starts at the top again.
+    pub create_scroll_top: bool,
 }
 
 pub fn bonus(v: i32) -> String {

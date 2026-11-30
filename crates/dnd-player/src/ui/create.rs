@@ -10,6 +10,64 @@ use dnd_core::api::BuilderOptions;
 use dnd_core::sheet::ability_name;
 use dnd_core::{builder, Advancement, Character, ClassLevel, Library, Sheet, ABILITY_KEYS};
 
+/// The builder's tabs, in the order a new player goes through them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CreateTab {
+    #[default]
+    Background,
+    Race,
+    Class,
+    Stats,
+    Spells,
+    Gear,
+    Finish,
+}
+
+impl CreateTab {
+    pub const ALL: [CreateTab; 7] = [CreateTab::Background, CreateTab::Race, CreateTab::Class, CreateTab::Stats, CreateTab::Spells, CreateTab::Gear, CreateTab::Finish];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            CreateTab::Background => "Background",
+            CreateTab::Race => "Race",
+            CreateTab::Class => "Class",
+            CreateTab::Stats => "Stats",
+            CreateTab::Spells => "Spells",
+            CreateTab::Gear => "Gear",
+            CreateTab::Finish => "Finish",
+        }
+    }
+
+    fn index(self) -> usize {
+        Self::ALL.iter().position(|t| *t == self).unwrap_or(0)
+    }
+
+    /// `DND_PLAYER_CREATE_TAB=race` and so on (screenshots).
+    pub fn from_name(s: &str) -> Option<CreateTab> {
+        Self::ALL.into_iter().find(|t| t.label().eq_ignore_ascii_case(s.trim()))
+    }
+}
+
+/// What each builder tab still needs, counted as the form runs, for the tab strip.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TabStatus {
+    /// Picks still open on each tab (by `CreateTab::index`).
+    pub open: [usize; 7],
+    /// The tab's main choice is made and nothing is open on it: shows a tick.
+    pub done: [bool; 7],
+    /// The character has spells, from a class, race or feature: the Spells tab shows.
+    pub has_spells: bool,
+    /// The form has counted at least once (before that, nothing is known).
+    pub counted: bool,
+}
+
+impl TabStatus {
+    /// The tabs to show, in order (Spells only for a character with spells).
+    pub fn tabs(&self) -> Vec<CreateTab> {
+        CreateTab::ALL.into_iter().filter(|t| *t != CreateTab::Spells || self.has_spells || !self.counted).collect()
+    }
+}
+
 /// Where the draft keeps its starting-equipment choices ("0,1,0").
 const GEAR_KEY: &str = "_gear";
 
@@ -105,10 +163,11 @@ pub fn draft_state(app: &mut PlayerApp, lib: Option<&Library>) -> (String, egui:
     (text, theme::MUTED)
 }
 
-/// The languages a character speaks: the ones the race and background give
-/// (locked in), then a dropdown for each one they may choose. The picks
-/// sit on the draft in order, blank until chosen.
-fn languages_section(ui: &mut egui::Ui, draft: &mut Character, all: &[String], species: Option<&dnd_core::Species>, background: Option<&dnd_core::Background>) {
+/// The languages a character speaks from one origin (`only`, the race's or
+/// background's name): the ones it gives (locked in), then a dropdown for
+/// each one it lets them choose. The picks of every origin sit on the draft
+/// in order, blank until chosen. Returns how many of this origin's are open.
+fn languages_section(ui: &mut egui::Ui, draft: &mut Character, all: &[String], species: Option<&dnd_core::Species>, background: Option<&dnd_core::Background>, only: &str) -> usize {
     let fixed = builder::fixed_languages(species, background);
     let slots = builder::language_slots(species, background);
     // one pick per slot; a pick the race or background now gives outright goes
@@ -118,20 +177,21 @@ fn languages_section(ui: &mut egui::Ui, draft: &mut Character, all: &[String], s
             l.clear();
         }
     }
-    if fixed.is_empty() && slots.is_empty() {
-        return;
+    let mine = |from: &str| from == only;
+    if !fixed.iter().any(|(_, f)| mine(f)) && !slots.iter().any(|f| mine(f)) {
+        return 0;
     }
     theme::section_help(ui, "Languages", "languages");
     theme::card().show(ui, |ui| {
         ui.set_width(ui.available_width());
-        for (l, from) in &fixed {
+        for (l, from) in fixed.iter().filter(|(_, f)| mine(f)) {
             ui.horizontal(|ui| {
                 ui.label(theme::accent("✓"));
                 ui.label(egui::RichText::new(l).strong());
                 ui.label(theme::muted(format!("from {from}")).small());
             });
         }
-        for (i, from) in slots.iter().enumerate() {
+        for (i, from) in slots.iter().enumerate().filter(|(_, f)| mine(f)) {
             let cur = draft.languages[i].clone();
             ui.add_space(4.0);
             ui.label(theme::muted(format!("Your choice, from {from}")).small());
@@ -152,17 +212,78 @@ fn languages_section(ui: &mut egui::Ui, draft: &mut Character, all: &[String], s
             }
         }
     });
-    let open = draft.languages.iter().filter(|l| l.is_empty()).count();
+    let open = draft.languages.iter().zip(&slots).filter(|(l, f)| l.is_empty() && mine(f)).count();
     if open > 0 {
         ui.label(theme::muted(format!("{open} language(s) still to choose.")).small());
     }
+    open
 }
 
-/// The tools a character is proficient with: the ones the race, class and
-/// background give (locked in), then a dropdown for each one to choose,
-/// listing only the tools that choice allows. Picks sit on the draft in
-/// order, blank until chosen.
-fn tools_section(ui: &mut egui::Ui, draft: &mut Character, rules: &dnd_core::Rules, species: Option<&dnd_core::Species>, class: Option<&dnd_core::Class>, background: Option<&dnd_core::Background>) {
+/// The spells a race gives, for its card: "Thaumaturgy, Hellish Rebuke
+/// (level 3), choose one wizard cantrip". Empty when it gives none.
+fn race_spells_line(lib: &Library, s: &dnd_core::Species) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    for t in &s.traits {
+        let at = if t.level > 1 { format!(" (level {})", t.level) } else { String::new() };
+        for id in &t.spells {
+            let name = lib.spells.get(id).map(|x| x.name.clone()).unwrap_or_else(|| id.replace('_', " "));
+            parts.push(format!("{name}{at}"));
+        }
+        if let Some(sc) = &t.spell_choice {
+            parts.push(format!("choose {}{at}", sc.describe()));
+        }
+    }
+    parts.join(", ")
+}
+
+/// What a race, class or background gives in tools, languages and starting
+/// equipment, one short line each, for its card in the builder. A grant
+/// with nothing in it is left out.
+fn grant_lines(
+    ui: &mut egui::Ui,
+    tools: (Vec<(String, String)>, Vec<builder::ToolSlot>),
+    languages: (Vec<(String, String)>, usize),
+    gear: &[String],
+    items: &std::collections::BTreeMap<String, String>,
+) {
+    // tools: the ones given outright, then each choice (slots come one per pick)
+    let (fixed, slots) = tools;
+    let mut parts: Vec<String> = fixed.into_iter().map(|(t, _)| t).collect();
+    let mut i = 0;
+    while i < slots.len() {
+        let n = slots[i..].iter().take_while(|s| s.label == slots[i].label).count();
+        parts.push(if n > 1 { format!("choose {n}: {}", slots[i].label) } else { format!("choose {}", slots[i].label) });
+        i += n;
+    }
+    if !parts.is_empty() {
+        ui.label(theme::accent(format!("tools: {}", parts.join(", "))).small());
+    }
+    // languages
+    let (fixed, extra) = languages;
+    let mut parts: Vec<String> = fixed.into_iter().map(|(l, _)| l).collect();
+    if extra > 0 {
+        parts.push(format!("{extra} of your choice"));
+    }
+    if !parts.is_empty() {
+        ui.label(theme::accent(format!("languages: {}", parts.join(", "))).small());
+    }
+    // equipment: one entry per line, "or" where there is a choice
+    let lines: Vec<String> = gear
+        .iter()
+        .map(|line| builder::gear_options(line, items).iter().map(|o| builder::gear_option_text(o, items)).collect::<Vec<_>>().join(" or "))
+        .filter(|s| !s.is_empty())
+        .collect();
+    if !lines.is_empty() {
+        ui.label(theme::accent(format!("equipment: {}", lines.join("; "))).small());
+    }
+}
+
+/// The tools a character is proficient with from one origin (`only`, the
+/// race's, class's or background's name): the ones it gives (locked in),
+/// then a dropdown for each one to choose, listing only the tools that
+/// choice allows. The picks of every origin sit on the draft in order,
+/// blank until chosen. Returns how many of this origin's are open.
+fn tools_section(ui: &mut egui::Ui, draft: &mut Character, rules: &dnd_core::Rules, species: Option<&dnd_core::Species>, class: Option<&dnd_core::Class>, background: Option<&dnd_core::Background>, only: &str) -> usize {
     let (fixed, slots) = builder::tool_grants(rules, species, class, background);
     draft.tool_proficiencies.resize(slots.len(), String::new());
     // a pick that no longer fits its slot (another race, class or background) goes
@@ -171,20 +292,21 @@ fn tools_section(ui: &mut egui::Ui, draft: &mut Character, rules: &dnd_core::Rul
             p.clear();
         }
     }
-    if fixed.is_empty() && slots.is_empty() {
-        return;
+    let mine = |from: &str| from == only;
+    if !fixed.iter().any(|(_, f)| mine(f)) && !slots.iter().any(|s| mine(&s.from)) {
+        return 0;
     }
     theme::section_help(ui, "Tools", "tools");
     theme::card().show(ui, |ui| {
         ui.set_width(ui.available_width());
-        for (t, from) in &fixed {
+        for (t, from) in fixed.iter().filter(|(_, f)| mine(f)) {
             ui.horizontal_wrapped(|ui| {
                 ui.label(theme::accent("✓"));
                 ui.label(egui::RichText::new(t).strong());
                 ui.label(theme::muted(format!("from {from}")).small());
             });
         }
-        for (i, slot) in slots.iter().enumerate() {
+        for (i, slot) in slots.iter().enumerate().filter(|(_, s)| mine(&s.from)) {
             let cur = draft.tool_proficiencies[i].clone();
             ui.add_space(4.0);
             ui.add(egui::Label::new(theme::muted(format!("Your choice of {}, from {}", slot.label, slot.from)).small()).wrap());
@@ -202,10 +324,11 @@ fn tools_section(ui: &mut egui::Ui, draft: &mut Character, rules: &dnd_core::Rul
             });
         }
     });
-    let open = draft.tool_proficiencies.iter().filter(|t| t.is_empty()).count();
+    let open = draft.tool_proficiencies.iter().zip(&slots).filter(|(t, s)| t.is_empty() && mine(&s.from)).count();
     if open > 0 {
         ui.label(theme::muted(format!("{open} tool(s) still to choose.")).small());
     }
+    open
 }
 
 /// Hit points for every level after the first: the average unless the
@@ -217,8 +340,14 @@ fn hit_points_section(ui: &mut egui::Ui, draft: &mut Character, die: u32, level:
     // one entry per level; 0 = not set (the average)
     cl.hp_rolls.resize(level as usize, 0);
     cl.hp_rolls[0] = die;
+    // a pick at or under the average (from an older draft) is just the average
+    for r in cl.hp_rolls.iter_mut().skip(1) {
+        if *r <= avg {
+            *r = 0;
+        }
+    }
     theme::section_help(ui, "Hit points", "hit_points");
-    ui.label(theme::muted(format!("Level 1 gives the whole d{die}. For each level after, take the average ({avg}), pick the number you rolled at the table, or roll here (a roll is never less than {avg}). Your Constitution ({}) is added to each.", super::bonus(con))).small());
+    ui.label(theme::muted(format!("Level 1 gives the whole d{die}. For each level after, take the average ({avg}), pick a higher number you rolled at the table, or roll here. You never get less than the average. Your Constitution ({}) is added to each.", super::bonus(con))).small());
     ui.horizontal_wrapped(|ui| {
         if ui.button("🎲 Roll all").clicked() {
             let mut rng = dnd_core::Rng::from_time();
@@ -249,7 +378,8 @@ fn hit_points_section(ui: &mut egui::Ui, draft: &mut Character, die: u32, level:
                         if ui.selectable_label(cur == 0, format!("{avg} (average)")).clicked() {
                             cl.hp_rolls[lvl] = 0;
                         }
-                        for v in 1..=die {
+                        // never under the average: the lowest real number is the one after it
+                        for v in (avg + 1)..=die {
                             if ui.selectable_label(cur == v, v.to_string()).clicked() {
                                 cl.hp_rolls[lvl] = v;
                             }
@@ -376,14 +506,21 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
                 ui.label(egui::RichText::new(dot.0).color(dot.1));
             });
         });
+        // the name stays in view on every tab
+        ui.add(crate::theme::line_edit(&mut app.draft.name).hint_text("Your character's name").char_limit(60).desired_width(f32::INFINITY));
         let saved = if app.draft == app.draft_saved { "✓ saved on this phone" } else { "saving…" };
         ui.label(theme::muted(format!("Level {level} · {saved}")));
         let lib = app.builder_lib.take();
         let (state, colour) = draft_state(app, lib.as_ref());
         app.builder_lib = lib;
+        // tapped: the Finish tab lists what is left, each with a way to it
         let r = ui.add(egui::Label::new(egui::RichText::new(state).color(colour)).wrap().sense(egui::Sense::click()));
         if r.clicked() {
-            app.ui_state.scroll_to_dm = true;
+            set_tab(app, CreateTab::Finish);
+        }
+        if app.builder.is_some() {
+            ui.add_space(4.0);
+            tab_strip(app, ui);
         }
     });
     egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin { left: 14, right: 0, top: 10, bottom: 14 + inset_bottom as i8 })).show(ctx, |ui| {
@@ -392,6 +529,9 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
             (Some(opts), Some(lib)) => {
                 // DND_PLAYER_SCROLL=<points> starts scrolled down (screenshots)
                 let mut area = egui::ScrollArea::vertical();
+                if std::mem::take(&mut app.ui_state.create_scroll_top) {
+                    area = area.vertical_scroll_offset(0.0);
+                }
                 if let Some(y) = std::env::var("DND_PLAYER_SCROLL").ok().and_then(|v| v.parse::<f32>().ok()) {
                     area = area.vertical_scroll_offset(y);
                 }
@@ -407,6 +547,47 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
             }
         }
     });
+}
+
+/// Show another builder tab, from its top.
+fn set_tab(app: &mut PlayerApp, t: CreateTab) {
+    if app.ui_state.create_tab != t {
+        app.ui_state.create_tab = t;
+        app.ui_state.create_scroll_top = true;
+    }
+}
+
+/// The builder's tabs, wrapping onto a second row on a narrow screen so all
+/// of them stay in view: a tick on a finished tab, an orange count on one
+/// with picks still open.
+fn tab_strip(app: &mut PlayerApp, ui: &mut egui::Ui) {
+    let status = app.ui_state.create_status.clone();
+    let mut go: Option<CreateTab> = None;
+    {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().button_padding = egui::vec2(10.0, 7.0);
+            ui.spacing_mut().item_spacing.x = 6.0;
+            for t in status.tabs() {
+                let i = t.index();
+                let on = app.ui_state.create_tab == t;
+                let open = status.open[i];
+                let mut text = egui::text::LayoutJob::default();
+                let base = egui::TextFormat { font_id: egui::FontId::proportional(15.0), color: if on { egui::Color32::BLACK } else { theme::TEXT }, ..Default::default() };
+                text.append(t.label(), 0.0, base.clone());
+                if open > 0 {
+                    text.append(&format!(" •{open}"), 0.0, egui::TextFormat { color: if on { egui::Color32::BLACK } else { theme::ORANGE }, ..base });
+                } else if status.done[i] {
+                    text.append(" ✓", 0.0, egui::TextFormat { color: if on { egui::Color32::BLACK } else { theme::GOOD }, ..base });
+                }
+                if ui.add(egui::Button::new(text).fill(if on { theme::ORANGE } else { theme::CARD })).clicked() {
+                    go = Some(t);
+                }
+            }
+        });
+    }
+    if let Some(t) = go {
+        set_tab(app, t);
+    }
 }
 
 /// A row of tappable choices; returns true when the selection changed.
@@ -443,15 +624,35 @@ fn deal(draft: &mut Character, pool: &[i32]) {
     }
 }
 
-fn form(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, lib: &Library, level: u32) {
-    if !app.status.is_empty() && app.status_at.elapsed().as_secs() < 12 {
-        ui.colored_label(if app.status_error { theme::BAD } else { theme::GOOD }, &app.status);
+/// Where a section draws: the page when its tab is on show, otherwise an
+/// invisible area. Every section runs on every frame either way, so picks
+/// that no longer fit are cleared and every tab's open picks are counted.
+fn sect<'a>(page: &'a mut egui::Ui, hidden: &'a mut egui::Ui, on_show: bool) -> &'a mut egui::Ui {
+    if on_show {
+        page
+    } else {
+        hidden
     }
-    // ------------------------------------------------------------ name
-    theme::section(ui, "Name");
-    ui.add(crate::theme::line_edit(&mut app.draft.name).hint_text("Your character's name").char_limit(60).desired_width(f32::INFINITY).font(egui::TextStyle::Heading));
+}
 
-    // ------------------------------------------------------------ level
+fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &Library, level: u32) {
+    if !app.status.is_empty() && app.status_at.elapsed().as_secs() < 12 {
+        page.colored_label(if app.status_error { theme::BAD } else { theme::GOOD }, &app.status);
+    }
+    // the tab on show; Spells only for a character with spells (as last counted)
+    let mut tab = app.ui_state.create_tab;
+    if tab == CreateTab::Spells && app.ui_state.create_status.counted && !app.ui_state.create_status.has_spells {
+        tab = CreateTab::Gear;
+        app.ui_state.create_tab = tab;
+    }
+    let mut hidden = page.new_child(egui::UiBuilder::new().id_salt("create_hidden").invisible().max_rect(page.max_rect()));
+    // what each tab still needs, and each open pick with the tab it is on
+    let mut st = TabStatus { counted: true, ..Default::default() };
+    let mut todo: Vec<(Option<CreateTab>, String)> = Vec::new();
+    let ix = |t: CreateTab| t.index();
+
+    // ------------------------------------------------------------ level (Class tab)
+    let ui = sect(page, &mut hidden, tab == CreateTab::Class);
     theme::section(ui, "Level");
     let mut level = level;
     egui::ComboBox::from_id_salt("draft_level").selected_text(format!("Level {level}")).width(120.0).height(400.0).show_ui(ui, |ui| {
@@ -471,7 +672,8 @@ fn form(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, lib: &Lib
     let rolled: Vec<i32> = app.seat.as_ref().map(|s| s.rolled.clone()).unwrap_or_default();
     let replacing = app.seat.as_ref().filter(|s| s.made_character).map(|s| s.character_name.clone());
 
-    // ------------------------------------------------------------ species
+    // ------------------------------------------------------------ species (Race tab)
+    let ui = sect(page, &mut hidden, tab == CreateTab::Race);
     theme::section(ui, "Race");
     let list: Vec<(String, String)> = opts.species.iter().map(|s| (s.id.clone(), s.name.clone())).collect();
     chips(ui, &mut app.draft.species, &list);
@@ -486,6 +688,17 @@ fn form(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, lib: &Lib
                 facts.push(format!("darkvision {} ft.", s.darkvision));
             }
             ui.label(theme::accent(facts.join(" · ")).small());
+            grant_lines(
+                ui,
+                builder::tool_grants(&opts.rules, Some(s), None, None),
+                (builder::fixed_languages(Some(s), None), builder::language_slots(Some(s), None).len()),
+                &[],
+                &opts.items,
+            );
+            let spells = race_spells_line(lib, s);
+            if !spells.is_empty() {
+                ui.label(theme::accent(format!("spells: {spells}")).small());
+            }
             if !s.description.is_empty() {
                 ui.label(&s.description);
             }
@@ -498,7 +711,8 @@ fn form(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, lib: &Lib
         });
     }
 
-    // ------------------------------------------------------------ class
+    // ------------------------------------------------------------ class (Class tab)
+    let ui = sect(page, &mut hidden, tab == CreateTab::Class);
     theme::section(ui, "Class");
     let list: Vec<(String, String)> = opts.classes.iter().map(|c| (c.id.clone(), c.name.clone())).collect();
     let mut class_id = app.draft.classes.first().map(|c| c.class.clone()).unwrap_or_default();
@@ -519,6 +733,7 @@ fn form(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, lib: &Lib
                 facts.push(format!("saves {}", c.saving_throws.iter().map(|a| a.to_uppercase()).collect::<Vec<_>>().join(", ")));
             }
             ui.label(theme::accent(facts.join(" · ")).small());
+            grant_lines(ui, builder::tool_grants(&opts.rules, None, Some(c), None), (Vec::new(), 0), &c.starting_equipment, &opts.items);
             if !c.description.is_empty() {
                 ui.label(&c.description);
             }
@@ -587,7 +802,8 @@ fn form(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, lib: &Lib
         }
     }
 
-    // ------------------------------------------------------------ background
+    // ------------------------------------------------------------ background (Background tab)
+    let ui = sect(page, &mut hidden, tab == CreateTab::Background);
     theme::section(ui, "Background");
     let mut list: Vec<(String, String)> = vec![(String::new(), "None".to_string())];
     list.extend(opts.backgrounds.iter().map(|b| (b.id.clone(), b.name.clone())));
@@ -605,6 +821,13 @@ fn form(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, lib: &Lib
                 let names: Vec<String> = b.skill_proficiencies.iter().map(|k| opts.rules.skill(k).map(|s| s.name.clone()).unwrap_or_else(|| k.clone())).collect();
                 ui.label(theme::accent(format!("skills: {}", names.join(", "))).small());
             }
+            grant_lines(
+                ui,
+                builder::tool_grants(&opts.rules, None, None, Some(b)),
+                (builder::fixed_languages(None, Some(b)), builder::language_slots(None, Some(b)).len()),
+                &b.starting_equipment,
+                &opts.items,
+            );
             if !b.description.is_empty() {
                 ui.label(&b.description);
             }
@@ -621,28 +844,42 @@ fn form(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, lib: &Lib
                 });
             }
         });
-        // suggested characteristics: tap an idea to put it on your character
-        if !b.suggestions.is_empty() {
-            theme::section_help(ui, "Suggested characteristics", "suggested_characteristics");
-            ui.label(theme::muted("Pick one idea from each list (tap it again to clear it), roll the dice for a random one, or write your own. You can edit the text afterwards under About.").small());
-            for t in &b.suggestions {
-                suggestion_card(ui, &mut app.draft, t);
-            }
+    }
+
+    // ------------------------------------------------------------ languages and tools, each with where it comes from
+    let species = opts.species.iter().find(|s| s.id == app.draft.species);
+    let (bg_name, sp_name, cl_name) = (background.map(|b| b.name.clone()).unwrap_or_default(), species.map(|s| s.name.clone()).unwrap_or_default(), class.map(|c| c.name.clone()).unwrap_or_default());
+    let ui = sect(page, &mut hidden, tab == CreateTab::Background);
+    let bg_open = languages_section(ui, &mut app.draft, &opts.rules.languages, species, background, &bg_name) + tools_section(ui, &mut app.draft, &opts.rules, species, class, background, &bg_name);
+    let ui = sect(page, &mut hidden, tab == CreateTab::Race);
+    let race_open = languages_section(ui, &mut app.draft, &opts.rules.languages, species, background, &sp_name) + tools_section(ui, &mut app.draft, &opts.rules, species, class, background, &sp_name);
+    let ui = sect(page, &mut hidden, tab == CreateTab::Class);
+    let class_tools_open = tools_section(ui, &mut app.draft, &opts.rules, species, class, background, &cl_name);
+    for (t, n, from) in [(CreateTab::Background, bg_open, &bg_name), (CreateTab::Race, race_open, &sp_name), (CreateTab::Class, class_tools_open, &cl_name)] {
+        st.open[ix(t)] += n;
+        if n > 0 {
+            todo.push((Some(t), format!("{n} language or tool pick(s) from {from}")));
         }
     }
 
-    // ------------------------------------------------------------ languages
-    let species = opts.species.iter().find(|s| s.id == app.draft.species);
-    languages_section(ui, &mut app.draft, &opts.rules.languages, species, background);
+    // ------------------------------------------------------------ suggested characteristics (Background tab)
+    let ui = sect(page, &mut hidden, tab == CreateTab::Background);
+    if let Some(b) = background.filter(|b| !b.suggestions.is_empty()) {
+        // tap an idea to put it on your character
+        theme::section_help(ui, "Suggested characteristics", "suggested_characteristics");
+        ui.label(theme::muted("Pick one idea from each list (tap it again to clear it), roll the dice for a random one, or write your own. You can edit the text afterwards under About.").small());
+        for t in &b.suggestions {
+            suggestion_card(ui, &mut app.draft, t);
+        }
+    }
 
-    // ------------------------------------------------------------ tools
-    tools_section(ui, &mut app.draft, &opts.rules, species, class, background);
-
-    // ------------------------------------------------------------ choices
+    // ------------------------------------------------------------ choices (Class tab)
     // features that offer a pick: Fighting Style, Metamagic, Draconic Ancestry...
+    let ui = sect(page, &mut hidden, tab == CreateTab::Class);
     let mut choices_open: Vec<String> = Vec::new();
     let open: Vec<_> = sheet.features.iter().filter(|f| !f.options.is_empty() && f.picks > 0).collect();
-    let keep: Vec<String> = open.iter().map(|f| f.name.clone()).collect();
+    // spell picks (the high elf's cantrip) live in choices too; their section is further down
+    let keep: Vec<String> = open.iter().map(|f| f.name.clone()).chain(sheet.features.iter().filter(|f| f.spell_choice.is_some()).map(|f| f.name.clone())).collect();
     app.draft.choices.retain(|k, _| keep.contains(k));
     if !open.is_empty() {
         theme::section(ui, "Choices");
@@ -705,7 +942,8 @@ fn form(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, lib: &Lib
         }
     }
 
-    // ------------------------------------------------------------ abilities
+    // ------------------------------------------------------------ abilities (Stats tab)
+    let ui = sect(page, &mut hidden, tab == CreateTab::Stats);
     theme::section(ui, "Ability scores");
     let methods = [("standard_array".to_string(), "Standard array".to_string()), ("point_buy".to_string(), "Point buy".to_string()), ("rolled".to_string(), "Rolled".to_string())];
     let mut method = app.draft.ability_method.clone();
@@ -896,24 +1134,46 @@ fn form(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, lib: &Lib
 
     // ------------------------------------------------------------ skills
     let mut skills_short = 0usize;
-    if let Some(c) = class {
-        let max = c.skill_choices.count as usize;
-        let options = builder::skill_options(c, &opts.rules);
+    // skills the background, race and picked options give: shown, so the player sees everything they get
+    let granted = builder::granted_skills(lib, &app.draft, &sheet);
+    let given = |key: &str| granted.iter().find(|(k, _)| k == key).map(|(_, from)| from.clone());
+    let skill_name = |key: &str| opts.rules.skill(key).map(|s| s.name.clone()).unwrap_or_else(|| key.replace('_', " "));
+    let class_skills = class.map(|c| (c.skill_choices.count as usize, builder::skill_options(c, &opts.rules)));
+    if let Some((max, options)) = &class_skills {
         app.draft.skill_proficiencies.retain(|s| options.contains(s));
-        let from_bg: Vec<String> = background.map(|b| b.skill_proficiencies.clone()).unwrap_or_default();
-        // a skill the background already gives is not worth a class pick
-        app.draft.skill_proficiencies.retain(|s| !from_bg.contains(s));
-        app.draft.skill_proficiencies.truncate(max);
-        let picked = app.draft.skill_proficiencies.len();
-        skills_short = max.saturating_sub(picked);
-        if max > 0 {
-            theme::section(ui, "Skills");
-            ui.label(theme::muted(format!("Choose {max} · {picked} chosen")));
-            for key in &options {
-                let name = opts.rules.skill(key).map(|s| s.name.clone()).unwrap_or_else(|| key.clone());
-                if from_bg.contains(key) {
+        // a skill the character already has is not worth a class pick
+        app.draft.skill_proficiencies.retain(|s| given(s).is_none());
+        app.draft.skill_proficiencies.truncate(*max);
+        skills_short = max.saturating_sub(app.draft.skill_proficiencies.len());
+    }
+    let class_max = class_skills.as_ref().map(|(m, _)| *m).unwrap_or(0);
+    if class_max > 0 || !granted.is_empty() {
+        theme::section(ui, "Skills");
+    }
+    if !granted.is_empty() {
+        theme::card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(egui::RichText::new("Already yours").strong());
+            for (key, from) in &granted {
+                ui.horizontal(|ui| {
                     let mut yes = true;
-                    ui.add_enabled(false, egui::Checkbox::new(&mut yes, format!("{name}  (from your background)")));
+                    ui.add_enabled(false, egui::Checkbox::new(&mut yes, egui::RichText::new(skill_name(key)).size(16.0)));
+                    ui.label(theme::muted(format!("from {from}")).small());
+                    dnd_mapview::help::term(ui, key);
+                });
+            }
+        });
+    }
+    if let (Some(c), Some((max, options))) = (class, &class_skills) {
+        let max = *max;
+        let picked = app.draft.skill_proficiencies.len();
+        if max > 0 {
+            ui.label(theme::muted(format!("{}: choose {max} · {picked} chosen", c.name)));
+            for key in options {
+                let name = skill_name(key);
+                if let Some(from) = given(key) {
+                    let mut yes = true;
+                    ui.add_enabled(false, egui::Checkbox::new(&mut yes, format!("{name}  (from {from})")));
                     continue;
                 }
                 let mut on = app.draft.skill_proficiencies.contains(key);
@@ -935,7 +1195,46 @@ fn form(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, lib: &Lib
         }
     }
 
-    // ------------------------------------------------------------ gear
+    // ------------------------------------------------------------ expertise
+    // rogue at 1st, bard at 3rd: pick from the skills the character is proficient in
+    let expertise_max = sheet.expertise_picks as usize;
+    let trained: Vec<&dnd_core::sheet::SkillLine> = sheet.skills.iter().filter(|s| s.trained).collect();
+    app.draft.expertise.retain(|k| trained.iter().any(|s| &s.key == k));
+    app.draft.expertise.truncate(expertise_max);
+    let expertise_short = expertise_max.saturating_sub(app.draft.expertise.len());
+    if expertise_max > 0 {
+        theme::section_help(ui, "Expertise", "expertise");
+        ui.label(theme::muted(format!("Choose {expertise_max} · {} chosen", app.draft.expertise.len())));
+        ui.label(theme::muted("Your proficiency bonus is doubled for these. Pick from the skills you are proficient in, from your class, background or race.").small());
+        for s in &trained {
+            let mut on = app.draft.expertise.contains(&s.key);
+            let full = app.draft.expertise.len() >= expertise_max;
+            let changed = ui
+                .horizontal(|ui| {
+                    let c = ui.add_enabled(on || !full, egui::Checkbox::new(&mut on, egui::RichText::new(&s.name).size(16.0))).changed();
+                    dnd_mapview::help::term(ui, &s.key);
+                    c
+                })
+                .inner;
+            if changed {
+                if on {
+                    app.draft.expertise.push(s.key.clone());
+                } else {
+                    app.draft.expertise.retain(|k| k != &s.key);
+                }
+            }
+        }
+        if trained.is_empty() {
+            ui.label(theme::muted("Choose your skills above first.").small());
+        }
+    }
+
+    // ------------------------------------------------------------ gear (Gear tab)
+    let ui = sect(page, &mut hidden, tab == CreateTab::Gear);
+    if class.is_none() {
+        ui.add_space(8.0);
+        ui.label(theme::muted("Pick a class first: your starting gear comes from your class and background."));
+    }
     if let Some(c) = class {
         let lines = builder::gear_lines(c, background);
         if !lines.is_empty() {
@@ -949,20 +1248,7 @@ fn form(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, lib: &Lib
                 if choices[i] >= options.len() {
                     choices[i] = 0;
                 }
-                let describe = |o: &builder::GearOption| -> String {
-                    o.items
-                        .iter()
-                        .map(|g| {
-                            let name = g.item.as_ref().and_then(|id| opts.items.get(id)).cloned().unwrap_or_else(|| g.text.clone());
-                            if g.qty > 1 || g.coins.is_some() {
-                                format!("{} {name}", g.qty)
-                            } else {
-                                name
-                            }
-                        })
-                        .collect::<Vec<_>>()
-                        .join(" + ")
-                };
+                let describe = |o: &builder::GearOption| -> String { builder::gear_option_text(o, &opts.items) };
                 // an (i) for every real item in the option
                 let infos = |ui: &mut egui::Ui, o: &builder::GearOption| {
                     for g in &o.items {
@@ -996,11 +1282,43 @@ fn form(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, lib: &Lib
         }
     }
 
-    // ------------------------------------------------------------ spells
+    // ------------------------------------------------------------ spells (Spells tab)
+    // from the race and features first: the ones given, then any to pick
+    let ui = sect(page, &mut hidden, tab == CreateTab::Spells);
+    let feature_spells_open = crate::ui::spells::feature_section(ui, lib, &mut app.draft, &sheet, &mut app.ui_state.spell_open);
     let spells_open = crate::ui::spells::builder_section(ui, lib, &mut app.draft, &sheet, &mut app.ui_state.spell_open, free);
+    st.has_spells = !sheet.spellcasting.is_empty()
+        || sheet.features.iter().any(|f| !f.spells.is_empty() || f.spell_choice.is_some())
+        || species.map(|s| s.traits.iter().any(|t| !t.spells.is_empty() || t.spell_choice.is_some())).unwrap_or(false);
+    if st.has_spells && sheet.spellcasting.is_empty() && feature_spells_open.is_empty() && !sheet.features.iter().any(|f| !f.spells.is_empty() || f.spell_choice.is_some()) {
+        // racial magic that comes at a higher level: said here so the tab isn't empty
+        ui.add_space(8.0);
+        ui.label(theme::muted("Your race's spells come at higher levels; see the list on the Race tab."));
+    }
+    st.open[ix(CreateTab::Spells)] = spells_open.len() + feature_spells_open.len();
+    todo.extend(spells_open.iter().map(|s| (Some(CreateTab::Spells), format!("Spells: {s}"))));
+    todo.extend(feature_spells_open.iter().map(|s| (Some(CreateTab::Spells), s.clone())));
+    choices_open.extend(feature_spells_open.iter().cloned());
+
+    // what the other tabs still need
+    st.open[ix(CreateTab::Class)] += choices_open.len() - feature_spells_open.len();
+    todo.extend(choices_open.iter().filter(|c| !feature_spells_open.contains(c)).map(|c| (Some(CreateTab::Class), c.clone())));
+    st.open[ix(CreateTab::Stats)] += skills_short + expertise_short + improvements_open;
+    if skills_short > 0 {
+        todo.push((Some(CreateTab::Stats), format!("{skills_short} more skill(s)")));
+    }
+    if expertise_short > 0 {
+        todo.push((Some(CreateTab::Stats), format!("{expertise_short} more expertise skill(s)")));
+    }
+    if improvements_open > 0 {
+        todo.push((Some(CreateTab::Stats), format!("{improvements_open} improvement(s) (the DM can add them later)")));
+    }
     let mut open: Vec<String> = Vec::new();
     if skills_short > 0 {
         open.push(format!("{skills_short} skill(s)"));
+    }
+    if expertise_short > 0 {
+        open.push(format!("{expertise_short} expertise skill(s)"));
     }
     open.extend(spells_open.iter().map(|s| format!("spells: {s}")));
     open.extend(choices_open.iter().cloned());
@@ -1014,12 +1332,14 @@ fn form(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, lib: &Lib
     }
     set_open_picks(&mut app.draft, &open);
 
-    // ------------------------------------------------------------ hit points
+    // ------------------------------------------------------------ hit points (Class tab)
+    let ui = sect(page, &mut hidden, tab == CreateTab::Class);
     if let (Some(c), true) = (class, level > 1) {
         hit_points_section(ui, &mut app.draft, c.hit_die, level, sheet.hp_max, sheet.ability_mods.get("con").copied().unwrap_or(0));
     }
 
-    // ------------------------------------------------------------ story
+    // ------------------------------------------------------------ story (Background tab)
+    let ui = sect(page, &mut hidden, tab == CreateTab::Background);
     theme::section(ui, "About (optional)");
     ui.horizontal(|ui| {
         ui.label(theme::muted("Alignment"));
@@ -1034,7 +1354,52 @@ fn form(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, lib: &Lib
     text_area(ui, "Flaws", "What gets you into trouble?", &mut app.draft.flaws);
     text_area(ui, "Backstory", "Where do you come from?", &mut app.draft.backstory);
 
-    // ------------------------------------------------------------ preview
+    // ------------------------------------------------------------ what must be done before it can go (counted for every tab)
+    let mut problems: Vec<(Option<CreateTab>, String)> = Vec::new();
+    if app.draft.name.trim().is_empty() {
+        problems.push((None, "Give your character a name (at the top)".into()));
+    }
+    if !opts.species.iter().any(|s| s.id == app.draft.species) {
+        problems.push((Some(CreateTab::Race), "Pick a race".into()));
+    }
+    if class.is_none() {
+        problems.push((Some(CreateTab::Class), "Pick a class".into()));
+    }
+    if needs_subclass {
+        problems.push((Some(CreateTab::Class), format!("Pick {}", builder::a_or_an(&class.map(|c| c.subclass_label.to_lowercase()).filter(|l| !l.is_empty()).unwrap_or_else(|| "subclass".into())))));
+    }
+    if let Err(e) = builder::check_abilities(&app.draft.base_abilities, &app.draft.ability_method, &opts.rules, &rolled) {
+        problems.push((Some(CreateTab::Stats), format!("Ability scores: {e}")));
+    }
+    for a in &app.draft.advancements {
+        if a.feat.is_none() && a.ability_increases.values().sum::<i32>() != 2 {
+            problems.push((Some(CreateTab::Stats), format!("Level {} improvement: use both points or take a feat", a.level)));
+        }
+    }
+    // the server's own check, for anything the list above doesn't cover
+    if problems.is_empty() {
+        if let Some(p) = app.draft_problem_with(lib) {
+            problems.push((None, p));
+        }
+    }
+    for (t, _) in &problems {
+        st.open[ix(t.unwrap_or(CreateTab::Finish))] += 1;
+    }
+    // a tick on a tab whose main choice is made and has nothing open
+    st.done[ix(CreateTab::Background)] = background.is_some() && st.open[ix(CreateTab::Background)] == 0;
+    st.done[ix(CreateTab::Race)] = species.is_some() && st.open[ix(CreateTab::Race)] == 0;
+    st.done[ix(CreateTab::Class)] = class.is_some() && st.open[ix(CreateTab::Class)] == 0;
+    st.done[ix(CreateTab::Stats)] = st.open[ix(CreateTab::Stats)] == 0;
+    st.done[ix(CreateTab::Spells)] = st.open[ix(CreateTab::Spells)] == 0;
+    st.done[ix(CreateTab::Gear)] = class.is_some();
+    if st != app.ui_state.create_status {
+        app.ui_state.create_status = st.clone();
+        page.ctx().request_repaint();
+    }
+    let mut go: Option<CreateTab> = None;
+
+    // ------------------------------------------------------------ summary (Finish tab)
+    let ui = sect(page, &mut hidden, tab == CreateTab::Finish);
     theme::section(ui, &format!("At level {level}"));
     ui.horizontal_wrapped(|ui| {
         let w = ((ui.available_width() - 16.0) / 3.0).clamp(84.0, 150.0);
@@ -1042,56 +1407,56 @@ fn form(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, lib: &Lib
         theme::tile(ui, w, "Armor class", &sheet.ac.to_string(), "before armor");
         theme::tile(ui, w, "Speed", &sheet.speed.to_string(), "ft.");
     });
+    // who the character is, in a few lines
+    theme::card().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        let name_of = |id: &str, list: Vec<(String, String)>| list.into_iter().find(|(i, _)| i == id).map(|(_, n)| n);
+        let sub = app.draft.classes.first().and_then(|c| c.subclass.clone()).and_then(|s| name_of(&s, opts.subclasses.iter().map(|x| (x.id.clone(), x.name.clone())).collect()));
+        let lines = [
+            ("Background", background.map(|b| b.name.clone())),
+            ("Race", species.map(|s| s.name.clone())),
+            ("Class", class.map(|c| format!("{} {level}{}", c.name, sub.map(|s| format!(" · {s}")).unwrap_or_default()))),
+        ];
+        for (what, v) in lines {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(theme::muted(what));
+                ui.label(egui::RichText::new(v.unwrap_or_else(|| "not chosen".into())).strong());
+            });
+        }
+        let scores: Vec<String> = ABILITY_KEYS.iter().map(|k| format!("{} {}", k.to_uppercase(), sheet.abilities.get(k).unwrap_or(10))).collect();
+        ui.label(theme::muted(scores.join(" · ")).small());
+        let skills: Vec<String> = sheet.skills.iter().filter(|s| s.proficient).map(|s| if s.expertise { format!("{} (expertise)", s.name) } else { s.name.clone() }).collect();
+        if !skills.is_empty() {
+            ui.add(egui::Label::new(theme::muted(format!("Skills: {}", skills.join(", "))).small()).wrap());
+        }
+        let p = &sheet.proficiencies;
+        if !p.languages.is_empty() {
+            ui.add(egui::Label::new(theme::muted(format!("Languages: {}", p.languages.join(", "))).small()).wrap());
+        }
+        if !p.tools.is_empty() {
+            ui.add(egui::Label::new(theme::muted(format!("Tools: {}", p.tools.join(", "))).small()).wrap());
+        }
+    });
 
-    // ------------------------------------------------------------ the DM's copy
+    // ------------------------------------------------------------ the DM's copy (Finish tab)
     theme::section(ui, "The DM's copy");
-    if std::mem::take(&mut app.ui_state.scroll_to_dm) {
-        ui.scroll_to_cursor(Some(egui::Align::TOP));
+    // what is left, each with a way to the tab it is on
+    let left: Vec<&(Option<CreateTab>, String)> = if problems.is_empty() { todo.iter().collect() } else { problems.iter().collect() };
+    let colour = if problems.is_empty() { theme::TEXT } else { theme::BAD };
+    if !left.is_empty() {
+        ui.label(theme::muted(if problems.is_empty() { "Still to choose:" } else { "Needed before it can go to the DM:" }));
     }
-    let mut problems: Vec<String> = Vec::new();
-    if app.draft.name.trim().is_empty() {
-        problems.push("Give your character a name".into());
+    for (t, text) in left {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(egui::RichText::new(format!("• {text}")).color(colour));
+            if let Some(t) = t {
+                if ui.small_button(format!("Go to {} ›", t.label())).clicked() {
+                    go = Some(*t);
+                }
+            }
+        });
     }
-    if !opts.species.iter().any(|s| s.id == app.draft.species) {
-        problems.push("Pick a race".into());
-    }
-    if class.is_none() {
-        problems.push("Pick a class".into());
-    }
-    if needs_subclass {
-        problems.push(format!("Pick a {}", class.map(|c| c.subclass_label.to_lowercase()).filter(|l| !l.is_empty()).unwrap_or_else(|| "subclass".into())));
-    }
-    if let Err(e) = builder::check_abilities(&app.draft.base_abilities, &app.draft.ability_method, &opts.rules, &rolled) {
-        problems.push(format!("Ability scores: {e}"));
-    }
-    for a in &app.draft.advancements {
-        if a.feat.is_none() && a.ability_increases.values().sum::<i32>() != 2 {
-            problems.push(format!("Level {} improvement: use both points or take a feat", a.level));
-        }
-    }
-    // the server's own check, for anything the list above doesn't cover
-    if problems.is_empty() {
-        if let Some(p) = app.draft_problem_with(lib) {
-            problems.push(p);
-        }
-    }
-    for p in &problems {
-        ui.colored_label(theme::BAD, format!("• {p}"));
-    }
-    if problems.is_empty() {
-        if skills_short > 0 {
-            ui.label(theme::muted(format!("You can still choose {skills_short} more skill(s).")));
-        }
-        if !spells_open.is_empty() {
-            ui.label(theme::muted(format!("Spells: you can still choose {}.", spells_open.join(", "))));
-        }
-        if !choices_open.is_empty() {
-            ui.label(theme::muted(format!("Choices still open: {}.", choices_open.join(", "))));
-        }
-        if improvements_open > 0 {
-            ui.label(theme::muted(format!("{improvements_open} improvement(s) not chosen yet; the DM can add them later.")));
-        }
-    }
+    let problems: Vec<String> = problems.into_iter().map(|(_, p)| p).collect();
     let given_by_dm = app.seat.as_ref().map(|s| s.character.is_some() && !s.made_character).unwrap_or(false);
     let form = app.upload_form();
     let with_dm = app.draft_sent.as_ref() == Some(&form) && app.draft_made.is_some();
@@ -1155,7 +1520,27 @@ fn form(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, lib: &Lib
         app.draft.ability_method = "standard_array".into();
         deal(&mut app.draft, &opts.rules.standard_array);
     }
-    ui.add_space(20.0);
+
+    // ------------------------------------------------------------ back and next, on every tab
+    let tabs = st.tabs();
+    let at = tabs.iter().position(|t| *t == tab).unwrap_or(0);
+    page.add_space(16.0);
+    page.horizontal(|ui| {
+        if at > 0 && ui.add(egui::Button::new(egui::RichText::new(format!("‹ {}", tabs[at - 1].label())).size(16.0)).min_size(egui::vec2(120.0, 44.0))).clicked() {
+            go = Some(tabs[at - 1]);
+        }
+        if let Some(next) = tabs.get(at + 1) {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.add(theme::primary(&format!("{} ›", next.label())).min_size(egui::vec2(140.0, 44.0))).clicked() {
+                    go = Some(*next);
+                }
+            });
+        }
+    });
+    page.add_space(20.0);
+    if let Some(t) = go {
+        set_tab(app, t);
+    }
 }
 
 #[cfg(all(test, not(target_os = "android")))]

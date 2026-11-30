@@ -56,7 +56,7 @@ impl Tab {
 
     pub fn label(self) -> &'static str {
         match self {
-            Tab::Stats => "Character Sheet",
+            Tab::Stats => "Sheet",
             Tab::Combat => "Combat",
             Tab::Spells => "Spells",
             Tab::Items => "Items",
@@ -302,7 +302,8 @@ impl PlayerApp {
             rng: Rng::from_time(),
             dice_formula: "1d20".into(),
             dice_log: Vec::new(),
-            ui_state: Default::default(),
+            // DND_PLAYER_CREATE_TAB=race opens the builder on that tab (screenshots)
+            ui_state: ui::UiState { create_tab: std::env::var("DND_PLAYER_CREATE_TAB").ok().and_then(|t| ui::create::CreateTab::from_name(&t)).unwrap_or_default(), ..Default::default() },
             table: Vec::new(),
             mode: Default::default(),
             targets: std::env::var("DND_PLAYER_TARGET").ok().into_iter().collect(),
