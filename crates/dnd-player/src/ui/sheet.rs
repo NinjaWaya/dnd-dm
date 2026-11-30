@@ -39,11 +39,8 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
                         app.ui_state.hp_open = !app.ui_state.hp_open;
                     }
                 }
-                let dot = if app.online { ("⏺", theme::GOOD, "connected") } else { ("○", theme::MUTED, "offline (cached)") };
-                ui.label(egui::RichText::new(dot.0).color(dot.1)).on_hover_text(dot.2);
-                if app.busy {
-                    ui.spinner();
-                }
+                // no connection dot or spinner here: they crowded the name (being
+                // offline shows as the banner under this row)
                 if app.last_edit.is_some() {
                     ui.label(theme::accent("⏺").small());
                 }
@@ -56,16 +53,14 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
                     if ui.add(egui::Label::new(egui::RichText::new(shown).strong().size(20.0).color(theme::ORANGE)).truncate().sense(egui::Sense::click())).clicked() {
                         app.show_my_characters();
                     }
-                    // "Saved to DM", "Connected to ..." show here for a moment, in the line under the name
+                    // "Saved to DM", "Connected to ..." show here for a moment, in the line
+                    // under the name; the race, class and level are on the Sheet tab
                     let note = (!app.status_error && !app.status.is_empty() && app.status_at.elapsed().as_secs() < 3).then(|| app.status.clone());
-                    match note {
-                        Some(n) => {
-                            ui.add(egui::Label::new(egui::RichText::new(n).small().color(theme::GOOD)).truncate());
-                            ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
-                        }
-                        None => {
-                            ui.add(egui::Label::new(theme::muted(sub).small()).truncate());
-                        }
+                    if let Some(n) = note {
+                        ui.add(egui::Label::new(egui::RichText::new(n).small().color(theme::GOOD)).truncate());
+                        ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
+                    } else if app.sheet.is_none() {
+                        ui.add(egui::Label::new(theme::muted(sub).small()).truncate());
                     }
                 });
             });
@@ -334,6 +329,19 @@ fn stats_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
     for w in &s.warnings {
         ui.colored_label(theme::ORANGE, format!("⚠ {w}"));
     }
+    // who the character is, in full (the header only has room for the name)
+    theme::card().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.add(egui::Label::new(egui::RichText::new(format!("{} · {}", s.species, s.class_line)).size(16.0)).wrap());
+        let mut more = vec![format!("Level {}", s.level)];
+        if !s.background.is_empty() {
+            more.push(s.background.clone());
+        }
+        if !s.alignment.is_empty() {
+            more.push(s.alignment.clone());
+        }
+        ui.add(egui::Label::new(theme::muted(more.join(" · "))).wrap());
+    });
     // the numbers a fight needs, apart from the abilities
     section(ui, "Combat stats");
     let combat = [
