@@ -43,6 +43,13 @@ the PR but don't fail it. Formatting isn't checked: the code is
 hand-formatted and `cargo fmt` would rewrite most files. A new push to a PR
 cancels the run it replaces.
 
+On GitHub the ruleset "PR checks must pass" (Settings > Rules > Rulesets)
+makes `master` require every job above, by name and from GitHub Actions
+only, so a PR can't be merged until they all pass. A PR doesn't have to be
+up to date with `master` first. Repository admins can bypass it, so the
+owner can still push straight to `master`. If a job in `ci.yml` is renamed,
+rename it in the ruleset too, or every PR waits for a check that never comes.
+
 Each run keeps three downloads for 14 days on its Summary page:
 `dnd-player-apk` (try the PR on a phone; it is signed with a throwaway
 debug key made on the runner, so uninstall a locally built copy first),
