@@ -1,0 +1,347 @@
+# PR checks: every pull request (and every push to master) must pass all of
+# these before it is merged. What each job does, and how to run it locally,
+# is in docs/DEVELOPING.md, "PR checks".
+#
+#   Linux, Linux ARM64, Windows, macOS   build everything, run every test
+#   Minimum Rust                         the oldest Rust we promise still builds
+#   Lints                                clippy errors, future compiler errors, rustdoc
+#   Android APK                          ./build-android.sh (the Linux way)
+#   Android Gradle                       cargo-ndk + Gradle (the build-android.ps1 way)
+#   UI smoke test                        ./build-linux.sh, then every screen of both apps on a virtual display
+#   Dependencies                         licenses, crate sources, unused dependencies
+#   Dependency review                    known vulnerabilities in dependencies a PR adds
+#   Repo checks                          stray files, shell scripts, this workflow
+#   Spelling                             common misspellings
+
+name: PR checks
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+# Fork PRs get a read-only token and no secrets; nothing here needs more.
+permissions:
+  contents: read
+
+# A new push to the same PR cancels the run it replaces.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  linux:
+    name: Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install build packages
+        # the apt line from build-linux.sh --deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libxkbcommon-dev libwayland-dev \
+            libx11-dev libxcursor-dev libxi-dev libxrandr-dev libgl1-mesa-dev libegl1-mesa-dev
+      - name: Rust (stable)
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+      - uses: Swatinem/rust-cache@v2
+      - name: Build apps, server, examples and tests
+        # --locked: a PR that changes dependencies must also update Cargo.lock
+        run: cargo build --locked --workspace --all-targets
+      - name: Test
+        run: cargo test --locked --workspace
+
+  linux-arm:
+    name: Linux ARM64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install build packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libxkbcommon-dev libwayland-dev \
+            libx11-dev libxcursor-dev libxi-dev libxrandr-dev libgl1-mesa-dev libegl1-mesa-dev
+      - name: Rust (stable)
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+      - uses: Swatinem/rust-cache@v2
+      - name: Build apps, server, examples and tests
+        run: cargo build --locked --workspace --all-targets
+      - name: Test
+        run: cargo test --locked --workspace
+
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Rust (stable)
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+      - uses: Swatinem/rust-cache@v2
+      - name: Build apps, server, examples and tests
+        run: cargo build --locked --workspace --all-targets
+      - name: Test
+        run: cargo test --locked --workspace
+
+  macos:
+    name: macOS
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Rust (stable)
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+      - uses: Swatinem/rust-cache@v2
+      - name: Build apps, server, examples and tests
+        run: cargo build --locked --workspace --all-targets
+      - name: Test
+        run: cargo test --locked --workspace
+
+  msrv:
+    name: Minimum Rust
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install build packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libxkbcommon-dev libwayland-dev \
+            libx11-dev libxcursor-dev libxi-dev libxrandr-dev libgl1-mesa-dev libegl1-mesa-dev
+      - name: Rust (rust-version from Cargo.toml)
+        run: |
+          msrv=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+          test -n "$msrv"
+          rustup toolchain install "$msrv" --profile minimal
+          rustup default "$msrv"
+          rustc --version
+      - uses: Swatinem/rust-cache@v2
+      - name: Check everything builds
+        run: cargo check --locked --workspace --all-targets
+
+  lints:
+    name: Lints
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install build packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libxkbcommon-dev libwayland-dev \
+            libx11-dev libxcursor-dev libxi-dev libxrandr-dev libgl1-mesa-dev libegl1-mesa-dev
+      - name: Rust (stable) with clippy
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+          cargo clippy --version
+      - uses: Swatinem/rust-cache@v2
+      - name: Clippy
+        # Fails on clippy's error-level lints (likely bugs) and on code a
+        # future Rust release will refuse to compile (future_incompatible).
+        # Style warnings show on the PR but don't fail it.
+        run: cargo clippy --locked --workspace --all-targets -- -D future_incompatible
+      - name: Rustdoc
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --locked --workspace --no-deps
+
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install build packages
+        # build-android.sh links with the system clang and lld against the NDK sysroot
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang lld llvm zip
+      # same language level as sourceCompatibility in build.gradle.kts
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Rust (stable) with the Android target
+        run: |
+          rustup toolchain install stable --profile minimal --target aarch64-linux-android
+          rustup default stable
+          rustc --version
+      - uses: Swatinem/rust-cache@v2
+      - name: Android SDK pieces
+        # versions come from the Gradle file, as in build-android.sh
+        run: |
+          gradle=crates/dnd-player/android/app/build.gradle.kts
+          ndk=$(sed -n 's/^[[:space:]]*ndkVersion[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$gradle")
+          sdk=$(sed -n 's/^[[:space:]]*compileSdk[[:space:]]*=[[:space:]]*\([0-9]*\).*/\1/p' "$gradle")
+          test -n "$ndk" && test -n "$sdk"
+          echo "NDK $ndk, android-$sdk, build-tools 34.0.0"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "ndk;$ndk" "platforms;android-$sdk" "build-tools;34.0.0" > /dev/null
+      - name: Build the APK
+        run: ./build-android.sh --release
+      # Lets a reviewer try the PR on a phone. Signed with a throwaway debug
+      # key made on the runner: uninstall a locally built copy first.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dnd-player-apk
+          path: dist/dnd-player.apk
+          retention-days: 14
+          if-no-files-found: error
+
+  android-gradle:
+    name: Android Gradle
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      # the Gradle version build-android.ps1 uses
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '8.7'
+      - name: Rust (stable) with the Android target
+        run: |
+          rustup toolchain install stable --profile minimal --target aarch64-linux-android
+          rustup default stable
+          rustc --version
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+      - name: Android SDK pieces
+        run: |
+          gradle=crates/dnd-player/android/app/build.gradle.kts
+          ndk=$(sed -n 's/^[[:space:]]*ndkVersion[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$gradle")
+          sdk=$(sed -n 's/^[[:space:]]*compileSdk[[:space:]]*=[[:space:]]*\([0-9]*\).*/\1/p' "$gradle")
+          test -n "$ndk" && test -n "$sdk"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "ndk;$ndk" "platforms;android-$sdk" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
+      - name: Rust -> jniLibs (cargo-ndk, as in build-android.ps1)
+        run: |
+          cargo ndk -t arm64-v8a --platform 26 -o crates/dnd-player/android/app/src/main/jniLibs \
+            --manifest-path crates/dnd-player/Cargo.toml build --lib
+      - name: Gradle -> APK
+        run: |
+          gradle -p crates/dnd-player/android assembleDebug --console=plain
+          ls -l crates/dnd-player/android/app/build/outputs/apk/debug/app-debug.apk
+
+  ui:
+    name: UI smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install build packages, a virtual display and software OpenGL
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libxkbcommon-dev libwayland-dev \
+            libx11-dev libxcursor-dev libxi-dev libxrandr-dev libgl1-mesa-dev libegl1-mesa-dev \
+            xvfb xauth libxkbcommon-x11-0 libgl1-mesa-dri imagemagick
+      - name: Rust (stable)
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+      - uses: Swatinem/rust-cache@v2
+      - name: Package with build-linux.sh
+        run: ./build-linux.sh
+      - name: Build the player demo
+        run: cargo build --locked --release -p dnd-player --example demo
+      - name: Open every screen of both apps
+        run: |
+          d="dist/dnd-dm-linux-$(uname -m)"
+          xvfb-run -a -s "-screen 0 1920x1080x24" \
+            .github/scripts/ui-smoke.sh "$d/dnd-dm" "$d/dnd-player" target/release/examples/demo ui-screenshots
+      # Every screen as a PNG, so a reviewer can see what a PR changed.
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ui-screenshots
+          path: ui-screenshots/
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dnd-dm-linux-x86_64
+          path: dist/dnd-dm-linux-x86_64.tar.gz
+          retention-days: 14
+          if-no-files-found: error
+
+  deps:
+    name: Dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny,cargo-machete
+      - name: Licenses, bans and crate sources (deny.toml)
+        # advisories run weekly in security.yml, so a new advisory doesn't
+        # turn every open PR red
+        run: cargo deny --locked check licenses bans sources
+      - name: Unused dependencies
+        run: cargo machete
+
+  dependency-review:
+    name: Dependency review
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Known vulnerabilities in dependencies this PR adds
+        if: github.event_name == 'pull_request'
+        uses: actions/dependency-review-action@v5
+        with:
+          fail-on-severity: moderate
+
+  repo:
+    name: Repo checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Stray files, binaries, line endings, conflict markers
+        run: .github/scripts/repo-checks.sh
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: shellcheck@0.11.0
+      - name: Shell scripts
+        # warnings and errors; style notes don't fail it
+        run: shellcheck --severity=warning build-linux.sh build-android.sh .github/scripts/*.sh
+      - name: Workflows
+        # actionlint also runs shellcheck on every run: block
+        run: |
+          bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash) 1.7.12
+          ./actionlint -color
+
+  spelling:
+    name: Spelling
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      # pinned: a newer typos knows more words and could fail a PR that changed nothing
+      - uses: crate-ci/typos@v1.52.2

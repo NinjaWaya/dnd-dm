@@ -287,8 +287,11 @@ cargo run --release -p dnd-player --example table
 cargo test --workspace
 ```
 
-Covers the rules engine, grid maths, save and load, the server, and a check
-that every file in `content/` parses and is explained.
+Covers the rules engine, grid maths, save and load, the server, a check
+that every file in `content/` parses and is explained, a check that
+campaigns saved by older versions still open with every character in them,
+and a check that every link and file path in the docs points at something
+that exists.
 
 ## Writing content
 
@@ -353,7 +356,13 @@ build-android.ps1   the player APK on Windows: cargo-ndk + Gradle
 
 Work on a branch and open a pull request. Before you do,
 `cargo build --release --workspace` and `cargo test --workspace` must both
-pass. Code is Rust only. Content in `content/` must come from SRD 5.1 or
+pass. Every pull request is checked on GitHub: both apps are built and
+tested on Linux (x86_64 and ARM64), Windows and macOS, the Android APK is
+built both ways, every screen of both apps is opened on a virtual display,
+old campaign saves must still load, and lints, dependencies, links in the
+docs and spelling are checked. A PR whose checks fail isn't merged (see
+"PR checks" in [docs/DEVELOPING.md](docs/DEVELOPING.md)).
+Code is Rust only. Content in `content/` must come from SRD 5.1 or
 SRD 5.2.1, written in our own words; anything else stays in your own
 `homebrew/`, which git ignores.
 [docs/DEVELOPING.md](docs/DEVELOPING.md) has the build switches and where

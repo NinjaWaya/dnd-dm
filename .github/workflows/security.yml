@@ -1,0 +1,35 @@
+# Known security problems in the crates Cargo.lock pins (the RustSec advisory
+# database), checked with cargo-deny against deny.toml. Not one of the
+# required PR checks: a new advisory appears without any change here, so it
+# runs weekly (GitHub emails the repo owner when it fails), on master when
+# Cargo.lock changes, and on PRs that change Cargo.lock.
+#
+# Locally: cargo deny check advisories
+
+name: Security advisories
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'   # Mondays 06:17 UTC
+  push:
+    branches: [master]
+    paths: [Cargo.lock, deny.toml]
+  pull_request:
+    paths: [Cargo.lock, deny.toml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  advisories:
+    name: Advisories
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      - name: cargo deny check advisories
+        run: cargo deny --locked check advisories

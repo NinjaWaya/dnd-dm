@@ -1,0 +1,503 @@
+id = "the_forest_road"
+name = "The Forest Road"
+chapter = "Chapter 2"
+width = 44
+height = 30
+feet_per_square = 5
+cells = [
+    ",,,,,,,,~~,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,",
+    ",,,,,,,,,~~,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,",
+    ",,,,,,,,,,~~,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,",
+    ",,,,,,,,,,~~,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,",
+    ",,,,,,,,,,~~,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,",
+    ",,,,,,,,,,~~,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,",
+    ",,,,,,,,,,,~~,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,",
+    ",,,,,,,,,,,~~,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,",
+    ",,,,,,,,,,~~,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,",
+    ",,,,,,,,,~~,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,",
+    ",,,,,,,,,,~~,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,",
+    ",,,,,,,,,,,~~,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,",
+    ",,,,,,,,,,,~~,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,",
+    ",,,,,,,,,,,,~~,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,",
+    ",,,,,,,,,,,~~,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,",
+    ",,,,,,,,,,,,~~,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,",
+    ",,,,,,,,,,,,,~~,,,,,,,,,,,,,,,,,,,,,,,,,,,,,",
+    ",,,,,,,,,,,,~~,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,",
+    ",,,,,,,,,,,~~,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,",
+    ",,,,,,,,,,,,~~,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,",
+    ",,,,,,,,,,,,,~~,,,,,,,,,,,,,,,,,,,,,,,,,,,,,",
+    ":::::::,,,,,,~~,,,,,,,,,,,,,,,,,,,,,,,,,,,,,",
+    ",,,,,,,::::,,,~~,,,,,,,,,,,,,,,,,,,,,,,,,,,,",
+    ",,,,,,,,,,,:,,~~,,,,,,,,,,,,,,,,,,,,,,,,,,,,",
+    ",,,,,,,,,,,,:~~,,,,,,,,,,,,,,,,,,,,,,,,,,,,,",
+    ",,,,,,,,,,,,~^:::::::::::,,,,,,,,,:::::,,,,,",
+    ",,,,,,,,,,,,,~~,,,,,,,,,,:::::::::,,,,,:::::",
+    ",,,,,,,,,,,,,,~~,,,,,,,,,,,,,,,,,,,,,,,,,,,,",
+    ",,,,,,,,,,,,,~~,,,,,,,,,,,,,,,,,,,,,,,,,,,,,",
+    ",,,,,,,,,,,,~~,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,",
+]
+fog = "off"
+
+[[props]]
+kind = "tree"
+x = 33.5
+y = 20.5
+
+[[props]]
+kind = "tree"
+x = 32.5
+y = 19.5
+
+[[props]]
+kind = "bush"
+x = 29.5
+y = 20.5
+
+[[props]]
+kind = "tree"
+x = 29.5
+y = 19.5
+
+[[props]]
+kind = "bush"
+x = 37.5
+y = 23.5
+
+[[props]]
+kind = "bush"
+x = 35.5
+y = 20.5
+
+[[props]]
+kind = "tree"
+x = 38.5
+y = 20.5
+
+[[props]]
+kind = "tree"
+x = 12.5
+y = 5.5
+
+[[props]]
+kind = "tree"
+x = 12.5
+y = 9.5
+
+[[props]]
+kind = "bush"
+x = 8.5
+y = 5.5
+
+[[props]]
+kind = "tree"
+x = 18.5
+y = 14.5
+
+[[props]]
+kind = "bush"
+x = 19.5
+y = 14.5
+
+[[props]]
+kind = "tree"
+x = 20.5
+y = 15.5
+
+[[props]]
+kind = "tree"
+x = 16.5
+y = 15.5
+
+[[props]]
+kind = "tree"
+x = 16.5
+y = 14.5
+
+[[props]]
+kind = "bush"
+x = 5.5
+y = 16.5
+
+[[props]]
+kind = "bush"
+x = 6.5
+y = 16.5
+
+[[props]]
+kind = "tree"
+x = 5.5
+y = 20.5
+
+[[props]]
+kind = "bush"
+x = 5.5
+y = 17.5
+
+[[props]]
+kind = "tree"
+x = 32.5
+y = 20.5
+
+[[props]]
+kind = "tree"
+x = 28.5
+y = 21.5
+
+[[props]]
+kind = "tree"
+x = 1.5
+y = 3.5
+
+[[props]]
+kind = "tree"
+x = 2.5
+y = 6.5
+
+[[props]]
+kind = "bush"
+x = 0.5
+y = 6.5
+
+[[props]]
+kind = "bush"
+x = 28.5
+y = 10.5
+
+[[props]]
+kind = "tree"
+x = 30.5
+y = 10.5
+
+[[props]]
+kind = "tree"
+x = 31.5
+y = 12.5
+
+[[props]]
+kind = "tree"
+x = 29.5
+y = 11.5
+
+[[props]]
+kind = "tree"
+x = 29.5
+y = 9.5
+
+[[props]]
+kind = "tree"
+x = 31.5
+y = 10.5
+
+[[props]]
+kind = "tree"
+x = 36.5
+y = 23.5
+
+[[props]]
+kind = "tree"
+x = 35.5
+y = 23.5
+
+[[props]]
+kind = "tree"
+x = 36.5
+y = 19.5
+
+[[props]]
+kind = "bush"
+x = 37.5
+y = 22.5
+
+[[props]]
+kind = "tree"
+x = 39.5
+y = 20.5
+
+[[props]]
+kind = "tree"
+x = 3.5
+y = 25.5
+
+[[props]]
+kind = "bush"
+x = 0.5
+y = 28.5
+
+[[props]]
+kind = "tree"
+x = 1.5
+y = 27.5
+
+[[props]]
+kind = "bush"
+x = 4.5
+y = 28.5
+
+[[props]]
+kind = "bush"
+x = 1.5
+y = 25.5
+
+[[props]]
+kind = "tree"
+x = 3.5
+y = 28.5
+
+[[props]]
+kind = "tree"
+x = 3.5
+y = 27.5
+
+[[props]]
+kind = "tree"
+x = 2.5
+y = 13.5
+
+[[props]]
+kind = "tree"
+x = 2.5
+y = 9.5
+
+[[props]]
+kind = "tree"
+x = 5.5
+y = 27.5
+
+[[props]]
+kind = "tree"
+x = 1.5
+y = 24.5
+
+[[props]]
+kind = "tree"
+x = 2.5
+y = 25.5
+
+[[props]]
+kind = "tree"
+x = 5.5
+y = 26.5
+
+[[props]]
+kind = "tree"
+x = 5.5
+y = 25.5
+
+[[props]]
+kind = "tree"
+x = 1.5
+y = 23.5
+
+[[props]]
+kind = "tree"
+x = 4.5
+y = 23.5
+
+[[props]]
+kind = "tree"
+x = 8.5
+y = 21.5
+
+[[props]]
+kind = "tree"
+x = 5.5
+y = 23.5
+
+[[props]]
+kind = "bush"
+x = 5.5
+y = 22.5
+
+[[props]]
+kind = "tree"
+x = 38.5
+y = 26.5
+
+[[props]]
+kind = "bush"
+x = 37.5
+y = 28.5
+
+[[props]]
+kind = "tree"
+x = 39.5
+y = 28.5
+
+[[props]]
+kind = "tree"
+x = 20.5
+y = 9.5
+
+[[props]]
+kind = "tree"
+x = 17.5
+y = 9.5
+
+[[props]]
+kind = "tree"
+x = 20.5
+y = 11.5
+
+[[props]]
+kind = "tree"
+x = 19.5
+y = 11.5
+
+[[props]]
+kind = "tree"
+x = 36.5
+y = 15.5
+
+[[props]]
+kind = "tree"
+x = 35.5
+y = 15.5
+
+[[props]]
+kind = "bush"
+x = 37.5
+y = 16.5
+
+[[props]]
+kind = "tree"
+x = 3.5
+y = 20.5
+
+[[props]]
+kind = "tree"
+x = 0.5
+y = 17.5
+
+[[props]]
+kind = "tree"
+x = 0.5
+y = 18.5
+
+[[props]]
+kind = "tree"
+x = 2.5
+y = 19.5
+
+[[props]]
+kind = "tree"
+x = 4.5
+y = 17.5
+
+[[props]]
+kind = "bush"
+x = 3.5
+y = 19.5
+
+[[props]]
+kind = "tree"
+x = 1.5
+y = 1.5
+
+[[props]]
+kind = "tree"
+x = 38.5
+y = 5.5
+
+[[props]]
+kind = "tree"
+x = 34.5
+y = 6.5
+
+[[props]]
+kind = "bush"
+x = 42.5
+y = 8.5
+
+[[props]]
+kind = "tree"
+x = 43.5
+y = 4.5
+
+[[props]]
+kind = "bush"
+x = 42.5
+y = 6.5
+
+[[props]]
+kind = "tree"
+x = 41.5
+y = 5.5
+
+[[props]]
+kind = "bush"
+x = 13.5
+y = 3.5
+
+[[props]]
+kind = "tree"
+x = 15.5
+y = 3.5
+
+[[props]]
+kind = "tree"
+x = 18.5
+y = 20.5
+
+[[props]]
+kind = "tree"
+x = 19.5
+y = 20.5
+
+[[props]]
+kind = "tree"
+x = 20.5
+y = 22.5
+
+[[props]]
+kind = "tree"
+x = 18.5
+y = 22.5
+
+[[props]]
+kind = "tree"
+x = 16.5
+y = 23.5
+
+[[props]]
+kind = "boulder"
+x = 8.5
+y = 29.5
+
+[[props]]
+kind = "boulder"
+x = 34.5
+y = 0.5
+
+[[props]]
+kind = "boulder"
+x = 38.5
+y = 3.5
+
+[[props]]
+kind = "boulder"
+x = 38.5
+y = 19.5
+
+[[props]]
+kind = "boulder"
+x = 34.5
+y = 21.5
+
+[[props]]
+kind = "boulder"
+x = 32.5
+y = 16.5
+
+[[props]]
+kind = "boulder"
+x = 33.5
+y = 7.5
+
+[[props]]
+kind = "boulder"
+x = 30.5
+y = 12.5
+
+[start]
+x = 1
+y = 26

@@ -19,6 +19,64 @@ The tests load the real `content/` pack, so a broken TOML file, a feature
 that grants a spell that doesn't exist, a background without its suggestion
 tables or an entry without a usable description fails `cargo test`.
 
+## PR checks
+
+`.github/workflows/ci.yml` runs on every pull request and every push to
+`master`. Every job must pass:
+
+| job | what it runs | locally |
+|-----|--------------|---------|
+| Linux, Linux ARM64, Windows, macOS | build everything (apps, server, examples, tests), then every test | `cargo build --locked --workspace --all-targets && cargo test --locked --workspace` |
+| Minimum Rust | `cargo check` with the `rust-version` in `Cargo.toml` (1.88) | `cargo +1.88 check --locked --workspace --all-targets` |
+| Lints | clippy, failing on its error-level lints and on `future_incompatible` (code a future Rust will refuse); rustdoc with warnings as errors | `cargo clippy --workspace --all-targets -- -D future_incompatible` and `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` |
+| Android APK | `./build-android.sh --release` (NDK and platform versions read from `build.gradle.kts`) | the same |
+| Android Gradle | cargo-ndk + Gradle 8.7, the way `build-android.ps1` builds on Windows | `.\build-android.ps1` |
+| UI smoke test | `./build-linux.sh`, then every DM tab and character sub-tab, the player app's start screen and builder tabs, and every tab of the player demo, on a virtual display; fails when an app crashes, hangs or draws a blank window | `.github/scripts/ui-smoke.sh` (see its header) |
+| Dependencies | `cargo deny check licenses bans sources` (`deny.toml`: permissive licenses only, crates.io only) and `cargo machete` (unused dependencies) | the same, after `cargo install cargo-deny cargo-machete` |
+| Dependency review | on PRs: fails when the PR adds a dependency with a known vulnerability (moderate or worse) | - |
+| Repo checks | `.github/scripts/repo-checks.sh` (files `.gitignore` excludes, binaries, files over 2 MB, CRLF line endings, lost executable bits, conflict markers), shellcheck on the scripts, actionlint on the workflows | `.github/scripts/repo-checks.sh` |
+| Spelling | typos, with the allowed words in `_typos.toml` | `typos` |
+
+`--locked` fails a PR that changes dependencies without updating
+`Cargo.lock`. Clippy's style warnings and plain compiler warnings show on
+the PR but don't fail it. Formatting isn't checked: the code is
+hand-formatted and `cargo fmt` would rewrite most files. A new push to a PR
+cancels the run it replaces.
+
+Each run keeps three downloads for 14 days on its Summary page:
+`dnd-player-apk` (try the PR on a phone; it is signed with a throwaway
+debug key made on the runner, so uninstall a locally built copy first),
+`ui-screenshots` (every screen the smoke test opened, as PNG pictures, to see what a
+PR changed) and `dnd-dm-linux-x86_64` (the `build-linux.sh` archive).
+
+`.github/workflows/security.yml` checks `Cargo.lock` against the RustSec
+advisory database (`cargo deny check advisories`) every Monday, on `master`
+when `Cargo.lock` changes, and on PRs that change it. It isn't a required
+check, since a new advisory can appear without any change here. Advisories
+that are known and can't be fixed yet are listed in `deny.toml` with the
+reason; remove an entry once its fix can land.
+
+### Old saves
+
+`crates/dnd-core/tests/old_saves.rs` opens every campaign in
+`crates/dnd-core/tests/saves/` (each written by an older build, named
+`<date>-<commit>`), checks that every character and map comes back and that
+each sheet still builds, then saves and reloads it. It exists because
+`load_campaign` doesn't stop for a character file it can't parse: it leaves
+the character out with a log line, and the next save (the DM app saves on
+exit) deletes the file. A field added to `Character`, `Campaign` or
+`MapState` without `#[serde(default)]`, or a renamed or retyped field, does
+exactly that to every existing save.
+
+Never edit an old save to make the test pass; make the new code read it.
+When the format changes on purpose, add a save from the new build next to
+the old ones:
+
+```text
+cargo run -p dnd-core --example demo_campaign -- content /tmp/new-save
+cp -r /tmp/new-save/demo_the_sunless_cellar crates/dnd-core/tests/saves/<date>-<commit>
+```
+
 ## Seeing the apps without a screen
 
 egui windows can't be captured from a script (screen grabs come back white),

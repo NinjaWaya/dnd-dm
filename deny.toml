@@ -1,0 +1,54 @@
+# cargo-deny (https://embarkstudios.github.io/cargo-deny/): the
+# "Dependencies" job of the PR checks runs `cargo deny check licenses bans
+# sources`; the weekly "Security advisories" workflow runs `advisories`.
+# Locally: cargo install cargo-deny, then cargo deny check.
+
+[advisories]
+# a yanked crate in Cargo.lock is worth knowing about, not worth a red PR
+yanked = "warn"
+# Known and accepted on 2026-11-29, so the weekly run flags only new ones.
+# Drop an entry once its fix can land.
+ignore = [
+    # quick-xml 0.30, pulled in by egui 0.31's Linux accessibility code
+    # (accesskit_unix -> atspi -> zbus_xml), which reads D-Bus descriptions
+    # from local system services, not network input. The fix (quick-xml 0.41)
+    # needs a newer egui/eframe.
+    { id = "RUSTSEC-2026-0194", reason = "quick-xml 0.30 via eframe 0.31; fixed by upgrading egui" },
+    { id = "RUSTSEC-2026-0195", reason = "quick-xml 0.30 via eframe 0.31; fixed by upgrading egui" },
+    # chrono is unmaintained (no vulnerability); dnd-core uses it for save
+    # timestamps. Moving to jiff or time is its own change.
+    { id = "RUSTSEC-2026-0543", reason = "chrono unmaintained; replacing it is a separate change" },
+]
+
+[licenses]
+# The apps are MIT, so every dependency must be under a permissive license.
+# A new one is a decision: look it up before adding it here.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "ISC",
+    "0BSD",
+    "Zlib",
+    "Unicode-3.0",
+    "Unlicense",
+    # the fonts built into egui (epaint_default_fonts)
+    "OFL-1.1",
+    "Ubuntu-font-1.0",
+]
+confidence-threshold = 0.9
+
+[bans]
+# egui and winit pull in a few crates twice (windows-sys, bitflags, ...); not ours to fix
+multiple-versions = "allow"
+# the workspace crates depend on each other by path
+wildcards = "allow"
+
+[sources]
+# crates come from crates.io only: no git dependencies, no other registries
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

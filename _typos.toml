@@ -1,0 +1,9 @@
+# Spell check (https://github.com/crate-ci/typos), run by the "Spelling" job
+# of the PR checks. It only flags known misspellings. When it flags a word
+# that is right here, add it below with a note saying why.
+
+[default.extend-words]
+# dice notation (NdM, NdS) and the ordinal ending in 2nd
+nd = "nd"
+# egui id for the recharge box in the content editor
+rech = "rech"

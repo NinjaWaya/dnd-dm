@@ -1,0 +1,434 @@
+name = "Demo - The Sunless Cellar"
+description = ""
+created = "2026-11-29T21:45:11.210513869-08:00"
+saved = "2026-11-29T21:45:11.248609930-08:00"
+
+[settings]
+distance_rule = "chebyshev"
+show_monster_hp_to_players = false
+join_code = ""
+dm_code = ""
+port = 8420
+players_choose_character = false
+game_live = false
+allow_rule_breaks = false
+player_start_level = 1
+players_move_tokens = true
+player_move_limit = 0
+players_apply_damage = true
+enforce_range = true
+
+[encounter]
+name = ""
+active = false
+round = 0
+turn = 0
+
+[[encounter.combatants]]
+id = "thia"
+name = "Thia"
+initiative = 0
+hp = 20
+hp_max = 20
+temp_hp = 0
+ac = 12
+size = "Medium"
+visible = true
+
+[encounter.combatants.kind]
+type = "pc"
+id = "thia"
+
+[encounter.combatants.pos]
+x = 7
+y = 6
+
+[[encounter.combatants]]
+id = "borin"
+name = "Borin"
+initiative = 0
+hp = 31
+hp_max = 31
+temp_hp = 0
+ac = 18
+size = "Medium"
+visible = true
+light = 20
+
+[encounter.combatants.kind]
+type = "pc"
+id = "borin"
+
+[encounter.combatants.pos]
+x = 6
+y = 5
+
+[[encounter.combatants]]
+id = "mist"
+name = "Mist"
+initiative = 0
+hp = 24
+hp_max = 24
+temp_hp = 0
+ac = 14
+size = "Medium"
+visible = true
+
+[encounter.combatants.kind]
+type = "pc"
+id = "mist"
+
+[encounter.combatants.pos]
+x = 7
+y = 5
+
+[[encounter.combatants]]
+id = "goblin_1"
+name = "Goblin 1"
+initiative = 0
+hp = 7
+hp_max = 7
+temp_hp = 0
+ac = 15
+size = "Small"
+visible = true
+
+[encounter.combatants.kind]
+type = "creature"
+template = "goblin"
+
+[encounter.combatants.pos]
+x = 26
+y = 3
+
+[[encounter.combatants]]
+id = "goblin_2"
+name = "Goblin 2"
+initiative = 0
+hp = 7
+hp_max = 7
+temp_hp = 0
+ac = 15
+size = "Small"
+visible = true
+
+[encounter.combatants.kind]
+type = "creature"
+template = "goblin"
+
+[encounter.combatants.pos]
+x = 33
+y = 10
+
+[[encounter.combatants]]
+id = "goblin_3"
+name = "Goblin 3"
+initiative = 0
+hp = 7
+hp_max = 7
+temp_hp = 0
+ac = 15
+size = "Small"
+visible = true
+
+[encounter.combatants.kind]
+type = "creature"
+template = "goblin"
+
+[encounter.combatants.pos]
+x = 14
+y = 22
+
+[[encounter.combatants]]
+id = "goblin_4"
+name = "Goblin 4"
+initiative = 0
+hp = 7
+hp_max = 7
+temp_hp = 0
+ac = 15
+size = "Small"
+visible = true
+
+[encounter.combatants.kind]
+type = "creature"
+template = "goblin"
+
+[encounter.combatants.pos]
+x = 30
+y = 4
+
+[[encounter.combatants]]
+id = "goblin_5"
+name = "Goblin 5"
+initiative = 0
+hp = 7
+hp_max = 7
+temp_hp = 0
+ac = 15
+size = "Small"
+visible = true
+
+[encounter.combatants.kind]
+type = "creature"
+template = "goblin"
+
+[encounter.combatants.pos]
+x = 27
+y = 23
+
+[map]
+id = "the_sunless_cellar"
+name = "The Sunless Cellar"
+chapter = "Chapter 1"
+width = 44
+height = 30
+feet_per_square = 5
+cells = [
+    "############################################",
+    "############....############################",
+    "############....#########......#############",
+    "####......##....#########......#####.....###",
+    "####......####.................#####.....###",
+    "####......####.##########................###",
+    "####...........##########......###.#.....###",
+    "####......####.############..#####.#########",
+    "####......####.############..#####.#########",
+    "##############.##########....##.......######",
+    "##############.##########....##.......######",
+    "#############....########....##.......######",
+    "#############....########....##.......######",
+    "#############....########....#####.#########",
+    "#.....#######....########....#####.#########",
+    "#.....#######....########....#####.#########",
+    "#...............###########..#####.#########",
+    "#.....########..###########..#####.#########",
+    "#.....########..###########..#####.#########",
+    "##############..###########..#####.#########",
+    "##############..########.....#####.#########",
+    "##############..########.....#####.#########",
+    "###.....###......#######.....#####.####....#",
+    "###.....###......#######...................#",
+    "###.....###..................##########....#",
+    "###..........................##########....#",
+    "###.....################.....##########....#",
+    "###.....###############################....#",
+    "###.....###############################....#",
+    "############################################",
+]
+fog = "vision"
+explored = [
+    "",
+    "",
+    "00011111111000000000000000000000000000000000",
+    "00011111111000000000000000000000000000000000",
+    "00011111111000000000000000000000000000000000",
+    "00011111111000000000000000000000000000000000",
+    "00011111110000000000000000000000000000000000",
+    "00011111111000000000000000000000000000000000",
+    "00011111111000000000000000000000000000000000",
+    "00011111111000000000000000000000000000000000",
+]
+darkness = 1.0
+
+[[map.walls]]
+x1 = 10.0
+y1 = 6.0
+x2 = 10.0
+y2 = 7.0
+kind = "door"
+
+[[map.walls]]
+x1 = 6.0
+y1 = 16.0
+x2 = 6.0
+y2 = 17.0
+kind = "door"
+
+[[map.walls]]
+x1 = 14.0
+y1 = 11.0
+x2 = 15.0
+y2 = 11.0
+kind = "door"
+
+[[map.walls]]
+x1 = 8.0
+y1 = 25.0
+x2 = 8.0
+y2 = 26.0
+kind = "door"
+
+[[map.walls]]
+x1 = 25.0
+y1 = 4.0
+x2 = 25.0
+y2 = 5.0
+kind = "door"
+
+[[map.walls]]
+x1 = 31.0
+y1 = 5.0
+x2 = 31.0
+y2 = 6.0
+kind = "door"
+
+[[map.walls]]
+x1 = 11.0
+y1 = 25.0
+x2 = 11.0
+y2 = 26.0
+kind = "door"
+
+[[map.walls]]
+x1 = 36.0
+y1 = 5.0
+x2 = 36.0
+y2 = 6.0
+kind = "door"
+
+[[map.walls]]
+x1 = 34.0
+y1 = 9.0
+x2 = 35.0
+y2 = 9.0
+kind = "door"
+
+[[map.walls]]
+x1 = 34.0
+y1 = 13.0
+x2 = 35.0
+y2 = 13.0
+kind = "door"
+
+[[map.walls]]
+x1 = 29.0
+y1 = 23.0
+x2 = 29.0
+y2 = 24.0
+kind = "door"
+
+[[map.walls]]
+x1 = 39.0
+y1 = 23.0
+x2 = 39.0
+y2 = 24.0
+kind = "door"
+
+[[map.lights]]
+x = 4.5
+y = 3.5
+bright = 20
+dim = 40
+color = "ff9a2e"
+on = true
+
+[[map.lights]]
+x = 1.5
+y = 14.5
+bright = 20
+dim = 40
+color = "ff9a2e"
+on = true
+
+[[map.lights]]
+x = 13.5
+y = 11.5
+bright = 20
+dim = 40
+color = "ff9a2e"
+on = true
+
+[[map.lights]]
+x = 3.5
+y = 22.5
+bright = 20
+dim = 40
+color = "ff9a2e"
+on = true
+
+[[map.lights]]
+x = 11.5
+y = 22.5
+bright = 20
+dim = 40
+color = "ff9a2e"
+on = true
+
+[[map.lights]]
+x = 36.5
+y = 3.5
+bright = 20
+dim = 40
+color = "ff9a2e"
+on = true
+
+[[map.lights]]
+x = 24.5
+y = 20.5
+bright = 20
+dim = 40
+color = "ff9a2e"
+on = true
+
+[[map.lights]]
+x = 39.5
+y = 22.5
+bright = 20
+dim = 40
+color = "ff9a2e"
+on = true
+
+[[map.props]]
+kind = "bookshelf"
+x = 5.5
+y = 17.5
+
+[[map.props]]
+kind = "altar"
+x = 14.5
+y = 13.5
+
+[[map.props]]
+kind = "bed"
+x = 6.5
+y = 25.5
+
+[[map.props]]
+kind = "statue"
+x = 26.5
+y = 4.5
+
+[[map.props]]
+kind = "bones"
+x = 11.5
+y = 24.5
+
+[[map.props]]
+kind = "chest"
+x = 37.5
+y = 3.5
+
+[[map.props]]
+kind = "bed"
+x = 35.5
+y = 12.5
+
+[[map.props]]
+kind = "rug"
+x = 26.5
+y = 21.5
+
+[[map.props]]
+kind = "chest"
+x = 41.5
+y = 22.5
+
+[[map.props]]
+kind = "stairs"
+x = 4.5
+y = 8.5
+
+[map.start]
+x = 7
+y = 6
