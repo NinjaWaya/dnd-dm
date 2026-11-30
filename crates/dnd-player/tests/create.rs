@@ -130,7 +130,7 @@ fn player_builds_uploads_and_owns_a_character() {
     honest.base_abilities = Abilities { str: rolls[0], dex: rolls[1], con: rolls[2], int: rolls[3], wis: rolls[4], cha: rolls[5] };
     assert!(create(&sam, honest.clone(), vec![1]).unwrap_err().contains("400"), "a level 4 fighter needs a subclass");
     honest.classes[0].subclass = Some("champion".into());
-    honest.advancements = vec![Advancement { level: 4, ability_increases: [("str".to_string(), 1), ("con".to_string(), 1)].into_iter().collect(), feat: None }];
+    honest.advancements = vec![Advancement { level: 4, ability_increases: [("str".to_string(), 1), ("con".to_string(), 1)].into_iter().collect(), feat: None, ..Default::default() }];
     let seat = create(&sam, honest, vec![1]).expect("rebuild");
     assert_eq!(seat.character.as_deref(), Some("borin_stonefist"));
     {

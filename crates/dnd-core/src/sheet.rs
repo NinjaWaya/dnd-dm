@@ -616,11 +616,19 @@ impl<'a> Engine<'a> {
             }).collect()
         };
         let mut languages: BTreeSet<String> = ch.languages.iter().filter(|l| !l.trim().is_empty()).cloned().collect();
-        for cl in &ch.classes {
+        // the first class gives all its proficiencies; a class taken later
+        // (multiclassing) only what multiclassing into it gives
+        for (i, cl) in ch.classes.iter().enumerate() {
             if let Some(c) = lib.classes.get(&cl.class) {
-                armor.extend(c.armor_proficiencies.iter().map(|s| norm(s)));
-                weapons.extend(c.weapon_proficiencies.iter().map(|s| norm(s)));
-                tools.extend(given(&c.tool_proficiencies));
+                if i == 0 {
+                    armor.extend(c.armor_proficiencies.iter().map(|s| norm(s)));
+                    weapons.extend(c.weapon_proficiencies.iter().map(|s| norm(s)));
+                    tools.extend(given(&c.tool_proficiencies));
+                } else {
+                    armor.extend(c.multiclass.armor.iter().map(|s| norm(s)));
+                    weapons.extend(c.multiclass.weapons.iter().map(|s| norm(s)));
+                    tools.extend(given(&c.multiclass.tools));
+                }
             }
         }
         if let Some(bg) = lib.backgrounds.get(&ch.background) {

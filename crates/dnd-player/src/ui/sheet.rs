@@ -29,6 +29,10 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
             _ => None,
         };
         ui.horizontal(|ui| {
+            // back to the main page (browse, your characters, your games)
+            if ui.button("‹").on_hover_text("Main menu").clicked() {
+                app.go_home();
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if let Some((hp, max, temp, ac)) = vitals {
                     if vitals_button(ui, hp, max, temp, ac, app.ui_state.hp_open).clicked() && !down && !offline {
@@ -165,8 +169,8 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
                 if app.can_choose() && ui.button("Pick a different character").clicked() {
                     app.screen = Screen::Pick;
                 }
-                if ui.button("Switch game / change name").clicked() {
-                    app.screen = Screen::Connect;
+                if ui.button("‹ Main menu").clicked() {
+                    app.go_home();
                 }
             });
             return;
@@ -986,8 +990,8 @@ fn settings_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
         if can_choose { "you picked this character" } else { "character assigned by the DM" }
     )));
     ui.horizontal(|ui| {
-        if ui.button("Switch game / change name").clicked() {
-            app.screen = Screen::Connect;
+        if ui.button("‹ Main menu").on_hover_text("Make a character, your characters, browse, switch game or change name").clicked() {
+            app.go_home();
         }
         let n = app.my_characters().len();
         let label = if n > 1 { format!("Your characters ({n})") } else { "Your characters".to_string() };

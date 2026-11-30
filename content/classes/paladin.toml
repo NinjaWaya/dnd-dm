@@ -101,3 +101,8 @@ level = 14
 description = "Action: end one spell on yourself or on one willing creature that you touch."
 uses = "max(1, cha_mod)"
 recharge = "long_rest"
+
+# what multiclassing into this class gives (SRD)
+[multiclass]
+armor = ["light", "medium", "shields"]
+weapons = ["simple", "martial"]

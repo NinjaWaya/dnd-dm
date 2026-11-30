@@ -76,6 +76,68 @@ pub fn gear_choices(draft: &Character) -> Vec<usize> {
     draft.custom.get(GEAR_KEY).map(|s| s.split(',').filter_map(|p| p.trim().parse().ok()).collect()).unwrap_or_default()
 }
 
+/// Where the draft notes the game the player assigned it to: the DM's address
+/// and campaign, "url|campaign". Only an assigned character goes to a DM, and
+/// only to that one; without it the character stays on this device.
+const GAME_KEY: &str = "_game";
+
+/// The game (server address, campaign) the player assigned this character to.
+pub fn assigned_game(draft: &Character) -> Option<(String, String)> {
+    let v = draft.custom.get(GAME_KEY)?;
+    let (url, campaign) = v.split_once('|').unwrap_or((v.as_str(), ""));
+    (!url.is_empty()).then(|| (url.to_string(), campaign.to_string()))
+}
+
+/// Assign the character to a game, or (None) keep it on this device only.
+pub fn set_assigned_game(draft: &mut Character, game: Option<(&str, &str)>) {
+    match game {
+        Some((url, campaign)) if !url.is_empty() => {
+            draft.custom.insert(GAME_KEY.into(), format!("{url}|{campaign}"));
+        }
+        _ => {
+            draft.custom.remove(GAME_KEY);
+        }
+    }
+}
+
+/// Where the draft notes which of its skill picks are the second class's
+/// (multiclassing), so each class's list shows its own: "stealth".
+const SKILLS2_KEY: &str = "_skills2";
+
+/// The second class's skill picks, as the draft noted them.
+fn skills2(draft: &Character) -> Vec<String> {
+    draft.custom.get(SKILLS2_KEY).map(|s| s.split(',').map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect()).unwrap_or_default()
+}
+
+/// What multiclassing into a class gives, in words: "light armor; one skill; thieves' tools".
+fn multiclass_grant_text(c: &dnd_core::Class, rules: &dnd_core::Rules) -> String {
+    let g = &c.multiclass;
+    let mut parts: Vec<String> = Vec::new();
+    let armor: Vec<String> = g.armor.iter().map(|a| if a == "shields" { "shields".to_string() } else { format!("{a} armor") }).collect();
+    if !armor.is_empty() {
+        parts.push(armor.join(", "));
+    }
+    let weapons: Vec<String> = g.weapons.iter().map(|w| if w == "simple" || w == "martial" { format!("{w} weapons") } else { w.replace('_', " ") }).collect();
+    if !weapons.is_empty() {
+        parts.push(weapons.join(", "));
+    }
+    if g.skills > 0 {
+        let from = if c.skill_choices.from.is_empty() { "any".to_string() } else { format!("{}'s list", c.name) };
+        parts.push(format!("{} skill(s) from {from}", g.skills));
+    }
+    for t in &g.tools {
+        parts.push(match builder::read_tool_line(rules, t) {
+            builder::ToolLine::Fixed(name) => name,
+            builder::ToolLine::Choice { label, .. } => format!("{label} of your choice"),
+        });
+    }
+    if parts.is_empty() {
+        "no armor, weapons, tools or skills".into()
+    } else {
+        parts.join("; ")
+    }
+}
+
 /// Where the draft keeps the weapon picked for each "a martial weapon" in its
 /// starting equipment ("longsword,,handaxe": blank = not picked yet).
 const WEAPONS_KEY: &str = "_gear_weapons";
@@ -162,9 +224,13 @@ pub fn draft_state(app: &mut PlayerApp, lib: Option<&Library>) -> (String, egui:
     if app.sends_by_itself() {
         return ("⬆  Ready: going to the DM in a moment".into(), theme::ORANGE);
     }
+    // not assigned to a game: it stays on this device
+    if assigned_game(&app.draft).is_none() && rebuilds(&app.draft).is_none() {
+        return ("Ready: kept on this phone. To play it with a DM, pick their game on the Finish tab".into(), theme::MUTED);
+    }
     let given_by_dm = app.seat.as_ref().map(|s| s.character.is_some() && !s.made_character).unwrap_or(false);
     let text = if !app.online {
-        "Ready: goes to the DM by itself when you're connected".to_string()
+        "Ready: goes to its game's DM when you join it".to_string()
     } else if app.game_live() {
         "Ready: kept until the game is over".to_string()
     } else if given_by_dm {
@@ -300,8 +366,8 @@ fn grant_lines(
 /// then a dropdown for each one to choose, listing only the tools that
 /// choice allows. The picks of every origin sit on the draft in order,
 /// blank until chosen. Returns how many of this origin's are open.
-fn tools_section(ui: &mut egui::Ui, draft: &mut Character, rules: &dnd_core::Rules, species: Option<&dnd_core::Species>, class: Option<&dnd_core::Class>, background: Option<&dnd_core::Background>, only: &str) -> usize {
-    let (fixed, slots) = builder::tool_grants(rules, species, class, background);
+fn tools_section(ui: &mut egui::Ui, draft: &mut Character, rules: &dnd_core::Rules, species: Option<&dnd_core::Species>, class: Option<&dnd_core::Class>, second: Option<&dnd_core::Class>, background: Option<&dnd_core::Background>, only: &str) -> usize {
+    let (fixed, slots) = builder::tool_grants_with(rules, species, class, second, background);
     draft.tool_proficiencies.resize(slots.len(), String::new());
     // a pick that no longer fits its slot (another race, class or background) goes
     for (p, slot) in draft.tool_proficiencies.iter_mut().zip(&slots) {
@@ -348,42 +414,58 @@ fn tools_section(ui: &mut egui::Ui, draft: &mut Character, rules: &dnd_core::Rul
     open
 }
 
-/// Hit points for every level after the first: the average unless the
-/// player enters a number (1 to the die) or rolls (never under the average).
-/// Kept on the draft's class as one hit die result per level.
-fn hit_points_section(ui: &mut egui::Ui, draft: &mut Character, die: u32, level: u32, total: i32, con: i32) {
-    let Some(cl) = draft.classes.first_mut() else { return };
+/// Hit points per level of one of the draft's classes (`ci`): the average
+/// unless the player picks a higher number they rolled or rolls here (never
+/// under the average). The first class's 1st level takes the whole die; a
+/// class taken later (multiclassing) has no such level. Kept on the class as
+/// one hit die result per level, 0 for the average. `name` labels a second
+/// class's rows; `total` shows the hit points at the end.
+fn hit_points_section(ui: &mut egui::Ui, draft: &mut Character, ci: usize, name: Option<&str>, die: u32, level: u32, total: Option<(u32, i32)>, con: i32) {
+    let Some(cl) = draft.classes.get_mut(ci) else { return };
     let avg = builder::hit_die_average(die);
+    let first = ci == 0;
     // one entry per level; 0 = not set (the average)
     cl.hp_rolls.resize(level as usize, 0);
-    cl.hp_rolls[0] = die;
+    if first {
+        cl.hp_rolls[0] = die;
+    }
+    let from = if first { 1 } else { 0 };
     // a pick at or under the average (from an older draft) is just the average
-    for r in cl.hp_rolls.iter_mut().skip(1) {
+    for r in cl.hp_rolls.iter_mut().skip(from) {
         if *r <= avg {
             *r = 0;
         }
     }
-    theme::section_help(ui, "Hit points", "hit_points");
-    ui.label(theme::muted(format!("Level 1 gives the whole d{die}. For each level after, take the average ({avg}), pick a higher number you rolled at the table, or roll here. You never get less than the average. Your Constitution ({}) is added to each.", super::bonus(con))).small());
+    if first {
+        theme::section_help(ui, "Hit points", "hit_points");
+        ui.label(theme::muted(format!("Level 1 gives the whole d{die}. For each level after, take the average ({avg}), pick a higher number you rolled at the table, or roll here. You never get less than the average. Your Constitution ({}) is added to each.", super::bonus(con))).small());
+    } else if let Some(n) = name {
+        ui.add_space(6.0);
+        ui.label(egui::RichText::new(format!("{n} levels (d{die}, average {avg})")).strong());
+    }
     ui.horizontal_wrapped(|ui| {
         if ui.button("🎲 Roll all").clicked() {
             let mut rng = dnd_core::Rng::from_time();
-            for r in cl.hp_rolls.iter_mut().skip(1) {
+            for r in cl.hp_rolls.iter_mut().skip(from) {
                 *r = builder::roll_level_hit_points(die, &mut rng);
             }
         }
         if ui.button("Use average").clicked() {
-            for r in cl.hp_rolls.iter_mut().skip(1) {
+            for r in cl.hp_rolls.iter_mut().skip(from) {
                 *r = 0;
             }
         }
     });
-    for lvl in 1..level as usize {
+    for lvl in from..level as usize {
         let cur = cl.hp_rolls[lvl];
         theme::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(format!("Level {}", lvl + 1)).strong().size(16.0));
+                let label = match name {
+                    Some(n) => format!("{n} {}", lvl + 1),
+                    None => format!("Level {}", lvl + 1),
+                };
+                ui.label(egui::RichText::new(label).strong().size(16.0));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let gain = (if cur == 0 { avg } else { cur } as i32 + con).max(1);
                     ui.label(theme::accent(format!("+{gain} HP")).strong());
@@ -391,7 +473,7 @@ fn hit_points_section(ui: &mut egui::Ui, draft: &mut Character, die: u32, level:
                         cl.hp_rolls[lvl] = builder::roll_level_hit_points(die, &mut dnd_core::Rng::from_time());
                     }
                     let shown = if cur == 0 { format!("{avg} (average)") } else { cur.to_string() };
-                    egui::ComboBox::from_id_salt(("hp_level", lvl)).selected_text(shown).width(110.0).height(420.0).show_ui(ui, |ui| {
+                    egui::ComboBox::from_id_salt(("hp_level", ci, lvl)).selected_text(shown).width(110.0).height(420.0).show_ui(ui, |ui| {
                         if ui.selectable_label(cur == 0, format!("{avg} (average)")).clicked() {
                             cl.hp_rolls[lvl] = 0;
                         }
@@ -406,7 +488,13 @@ fn hit_points_section(ui: &mut egui::Ui, draft: &mut Character, die: u32, level:
             });
         });
     }
-    ui.label(theme::accent(format!("Hit points at level {level}: {total}")).strong());
+    // a later class with nothing rolled stays empty: all averages
+    if !first && cl.hp_rolls.iter().all(|r| *r == 0) {
+        cl.hp_rolls.clear();
+    }
+    if let Some((at, hp)) = total {
+        ui.label(theme::accent(format!("Hit points at level {at}: {hp}")).strong());
+    }
 }
 
 /// Where the player's own text for a suggestion list is kept on the draft
@@ -538,6 +626,10 @@ fn set_gear_choices(draft: &mut Character, v: &[usize]) {
 
 /// The level the player picked for the draft, or the campaign's default.
 pub fn draft_level(app: &PlayerApp) -> u32 {
+    // multiclassed: the classes' levels added up
+    if app.draft.classes.len() > 1 {
+        return app.draft.classes.iter().map(|c| c.level).sum::<u32>().clamp(1, 20);
+    }
     app.draft.classes.first().map(|c| c.level).filter(|l| *l > 0).unwrap_or_else(|| app.start_level()).clamp(1, 20)
 }
 
@@ -715,10 +807,26 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
             ui.selectable_value(&mut level, l, format!("Level {l}"));
         }
     });
-    match app.draft.classes.first_mut() {
-        Some(c) => c.level = level,
-        // no class yet: keep the pick until one is chosen
-        None => app.draft.classes = vec![ClassLevel { level, ..Default::default() }],
+    if app.draft.classes.len() > 1 {
+        if level < 2 {
+            // one level can't be shared: back to a single class
+            app.draft.classes.truncate(1);
+            app.draft.classes[0].level = level;
+        } else {
+            // the second class keeps its levels (at least one left for the first); the first takes the rest
+            let second = app.draft.classes[1].level.clamp(1, level - 1);
+            app.draft.classes[1].level = second;
+            app.draft.classes[0].level = level - second;
+        }
+    } else {
+        match app.draft.classes.first_mut() {
+            Some(c) => c.level = level,
+            // no class yet: keep the pick until one is chosen
+            None => app.draft.classes = vec![ClassLevel { level, ..Default::default() }],
+        }
+    }
+    if level > 1 {
+        ui.label(theme::muted("Your total level. Share it between two classes under Multiclass below.").small());
     }
     let sheet: Sheet = dnd_core::derive(&app.draft, lib);
     // what this character qualifies for; the DM may allow more
@@ -772,11 +880,23 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
     let list: Vec<(String, String)> = opts.classes.iter().map(|c| (c.id.clone(), c.name.clone())).collect();
     let mut class_id = app.draft.classes.first().map(|c| c.class.clone()).unwrap_or_default();
     if chips(ui, &mut class_id, &list) {
-        app.draft.classes = vec![ClassLevel { class: class_id.clone(), level, ..Default::default() }];
-        app.draft.advancements.clear();
+        // a new first class: its own levels, subclass, improvements and gear start over
+        let lvl = app.draft.classes.first().map(|c| c.level).filter(|l| *l > 0).unwrap_or(level);
+        if app.draft.classes.is_empty() {
+            app.draft.classes.push(ClassLevel::default());
+        }
+        app.draft.classes[0] = ClassLevel { class: class_id.clone(), level: lvl, ..Default::default() };
+        if app.draft.classes.get(1).map(|c| c.class == class_id).unwrap_or(false) {
+            // the same class twice is just more levels of it
+            app.draft.classes.truncate(1);
+            app.draft.classes[0].level = level;
+        }
+        app.draft.advancements.retain(|a| !a.class.is_empty());
         set_gear_choices(&mut app.draft, &[]);
     }
     let class = opts.classes.iter().find(|c| c.id == class_id);
+    // the first class's own level (the total, unless multiclassed)
+    let lvl1 = app.draft.classes.first().map(|c| c.level).filter(|l| *l > 0).unwrap_or(level);
     if let Some(c) = class {
         theme::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -792,13 +912,13 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
             if !c.description.is_empty() {
                 ui.label(&c.description);
             }
-            for f in c.features.iter().filter(|f| f.level <= level) {
+            for f in c.features.iter().filter(|f| f.level <= lvl1) {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(theme::muted(format!("• {} (level {})", f.name, f.level)).small());
                     dnd_mapview::help::text(ui, &f.description);
                 });
             }
-            let later = c.features.iter().filter(|f| f.level > level).count();
+            let later = c.features.iter().filter(|f| f.level > lvl1).count();
             if later > 0 {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(theme::muted(format!("+ {later} more features at higher levels")).small());
@@ -809,7 +929,7 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
     }
 
     // ------------------------------------------------------------ subclass
-    let subs = class.map(|c| builder::subclass_options(c, level, opts.subclasses.iter())).unwrap_or_default();
+    let subs = class.map(|c| builder::subclass_options(c, lvl1, opts.subclasses.iter())).unwrap_or_default();
     let mut needs_subclass = false;
     if let Some(c) = class {
         let mut sub = app.draft.classes.first().and_then(|cl| cl.subclass.clone()).unwrap_or_default();
@@ -836,13 +956,13 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
                     if !s.description.is_empty() {
                         ui.label(&s.description);
                     }
-                    for f in s.features.iter().filter(|f| f.level <= level) {
+                    for f in s.features.iter().filter(|f| f.level <= lvl1) {
                         ui.horizontal_wrapped(|ui| {
                             ui.label(theme::muted(format!("• {} (level {})", f.name, f.level)).small());
                             dnd_mapview::help::text(ui, &f.description);
                         });
                     }
-                    if s.features.iter().any(|f| f.level > level) {
+                    if s.features.iter().any(|f| f.level > lvl1) {
                         ui.horizontal_wrapped(|ui| {
                             ui.label(theme::muted("More features at higher levels").small());
                             dnd_mapview::help::entry(ui, lib, dnd_core::Kind::Subclass, &s.id);
@@ -854,6 +974,139 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
         }
         if let Some(cl) = app.draft.classes.first_mut() {
             cl.subclass = if sub.is_empty() { None } else { Some(sub) };
+        }
+    }
+
+    // ------------------------------------------------------------ multiclass (Class tab)
+    // a second class, by the SRD's rules: the scores must meet the prerequisite
+    // of both classes, it gives only what multiclassing into it gives, and the
+    // levels are shared out between the two
+    let mut second: Option<&dnd_core::Class> = None;
+    let mut multiclass_problems: Vec<String> = Vec::new();
+    if let Some(c1) = class {
+        theme::section_help(ui, "Multiclass", "multiclass");
+        if app.draft.classes.len() < 2 {
+            ui.label(theme::muted("Take some of your levels in a second class. Your scores must meet the requirements of both classes.").small());
+            if level < 2 {
+                ui.label(theme::muted("Needs a total level of 2 or more: raise your level above.").small());
+            } else if ui.add(egui::Button::new(egui::RichText::new("➕  Add a second class").size(16.0)).min_size(egui::vec2(0.0, 44.0))).clicked() {
+                app.draft.classes[0].level = level - 1;
+                app.draft.classes.push(ClassLevel { level: 1, ..Default::default() });
+            }
+        } else {
+            let mut id2 = app.draft.classes[1].class.clone();
+            let note_id = egui::Id::new("multiclass_note");
+            ui.label(theme::muted(format!("Your second class. {} needs {}.", c1.name, if c1.multiclass_prerequisite.is_empty() { "nothing" } else { &c1.multiclass_prerequisite })).small());
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().button_padding = egui::vec2(12.0, 8.0);
+                for c in opts.classes.iter().filter(|c| c.id != c1.id) {
+                    let why = builder::multiclass_failure(c, &sheet.abilities).or_else(|| builder::multiclass_failure(c1, &sheet.abilities));
+                    let on = id2 == c.id;
+                    let r = theme::chip(ui, on, egui::RichText::new(&c.name).size(16.0));
+                    if why.is_some() {
+                        theme::red_outline(ui, r.rect);
+                    }
+                    if r.clicked() && !on {
+                        if why.is_none() || free {
+                            id2 = c.id.clone();
+                            ui.ctx().data_mut(|d| d.remove::<String>(note_id));
+                        } else if let Some(w) = &why {
+                            // can't: say why instead of picking it
+                            ui.ctx().data_mut(|d| d.insert_temp(note_id, w.clone()));
+                        }
+                    }
+                }
+            });
+            if let Some(note) = ui.ctx().data(|d| d.get_temp::<String>(note_id)) {
+                ui.label(egui::RichText::new(format!("{note}. Ask your DM if you want it anyway.")).color(theme::BAD).small());
+            }
+            ui.label(theme::muted(if free { "Red outline = your scores don't meet the requirements, but your DM allows it." } else { "Red outline = your scores don't meet the requirements (yours and your first class's)." }).small());
+            if id2 != app.draft.classes[1].class {
+                // another second class: its own subclass, improvements and picks start over
+                let old = std::mem::take(&mut app.draft.classes[1].class);
+                app.draft.advancements.retain(|a| a.class != old);
+                let l2 = app.draft.classes[1].level;
+                app.draft.classes[1] = ClassLevel { class: id2.clone(), level: l2, ..Default::default() };
+                app.draft.custom.remove(SKILLS2_KEY);
+            }
+            second = opts.classes.iter().find(|c| c.id == app.draft.classes[1].class);
+            if let Some(c2) = second {
+                if !free {
+                    multiclass_problems.extend([builder::multiclass_failure(c1, &sheet.abilities), builder::multiclass_failure(c2, &sheet.abilities)].into_iter().flatten());
+                }
+                // how the levels are shared out
+                let mut l2 = app.draft.classes[1].level.clamp(1, level.saturating_sub(1).max(1));
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(format!("{} {}  ·  {}", c1.name, level - l2, c2.name));
+                    egui::ComboBox::from_id_salt("second_class_level").selected_text(l2.to_string()).width(64.0).height(400.0).show_ui(ui, |ui| {
+                        for l in 1..level {
+                            ui.selectable_value(&mut l2, l, l.to_string());
+                        }
+                    });
+                });
+                app.draft.classes[1].level = l2;
+                app.draft.classes[0].level = level - l2;
+                // what it gives
+                theme::card().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(theme::accent(format!("hit die d{} · saving throws stay those of your first class", c2.hit_die)).small());
+                    ui.label(theme::accent(format!("multiclassing gives: {}", multiclass_grant_text(c2, &opts.rules))).small());
+                    for f in c2.features.iter().filter(|f| f.level <= l2) {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(theme::muted(format!("• {} (level {})", f.name, f.level)).small());
+                            dnd_mapview::help::text(ui, &f.description);
+                        });
+                    }
+                    let later = c2.features.iter().filter(|f| f.level > l2).count();
+                    if later > 0 {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(theme::muted(format!("+ {later} more features at higher {} levels", c2.name)).small());
+                            dnd_mapview::help::entry(ui, lib, dnd_core::Kind::Class, &c2.id);
+                        });
+                    }
+                });
+                // its subclass, once it reaches that level
+                let subs2 = builder::subclass_options(c2, l2, opts.subclasses.iter());
+                let mut sub2 = app.draft.classes[1].subclass.clone().unwrap_or_default();
+                if !subs2.iter().any(|s| s.id == sub2) {
+                    sub2.clear();
+                }
+                if !subs2.is_empty() {
+                    theme::section(ui, &format!("{} {}", c2.name, if c2.subclass_label.is_empty() { "subclass" } else { &c2.subclass_label }));
+                    let list: Vec<(String, String)> = subs2.iter().map(|s| (s.id.clone(), s.name.clone())).collect();
+                    chips(ui, &mut sub2, &list);
+                    if let Some(s) = subs2.iter().find(|s| s.id == sub2) {
+                        theme::card().show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            if !s.description.is_empty() {
+                                ui.label(&s.description);
+                            }
+                            for f in s.features.iter().filter(|f| f.level <= l2) {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(theme::muted(format!("• {} (level {})", f.name, f.level)).small());
+                                    dnd_mapview::help::text(ui, &f.description);
+                                });
+                            }
+                        });
+                    }
+                    if sub2.is_empty() {
+                        multiclass_problems.push(format!("Pick {} for your {}", builder::a_or_an(&if c2.subclass_label.is_empty() { "subclass".to_string() } else { c2.subclass_label.to_lowercase() }), c2.name));
+                    }
+                }
+                app.draft.classes[1].subclass = if sub2.is_empty() { None } else { Some(sub2) };
+            } else {
+                ui.label(theme::muted("Pick your second class above.").small());
+                multiclass_problems.push("Pick your second class (or remove it)".into());
+            }
+            if ui.button("✖  Remove second class").clicked() {
+                let old = app.draft.classes[1].class.clone();
+                app.draft.advancements.retain(|a| a.class != old || old.is_empty());
+                app.draft.classes.truncate(1);
+                app.draft.classes[0].level = level;
+                app.draft.custom.remove(SKILLS2_KEY);
+                second = None;
+                multiclass_problems.clear();
+            }
         }
     }
 
@@ -905,11 +1158,12 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
     let species = opts.species.iter().find(|s| s.id == app.draft.species);
     let (bg_name, sp_name, cl_name) = (background.map(|b| b.name.clone()).unwrap_or_default(), species.map(|s| s.name.clone()).unwrap_or_default(), class.map(|c| c.name.clone()).unwrap_or_default());
     let ui = sect(page, &mut hidden, tab == CreateTab::Background);
-    let bg_open = languages_section(ui, &mut app.draft, &opts.rules.languages, species, background, &bg_name) + tools_section(ui, &mut app.draft, &opts.rules, species, class, background, &bg_name);
+    let bg_open = languages_section(ui, &mut app.draft, &opts.rules.languages, species, background, &bg_name) + tools_section(ui, &mut app.draft, &opts.rules, species, class, second, background, &bg_name);
     let ui = sect(page, &mut hidden, tab == CreateTab::Race);
-    let race_open = languages_section(ui, &mut app.draft, &opts.rules.languages, species, background, &sp_name) + tools_section(ui, &mut app.draft, &opts.rules, species, class, background, &sp_name);
+    let race_open = languages_section(ui, &mut app.draft, &opts.rules.languages, species, background, &sp_name) + tools_section(ui, &mut app.draft, &opts.rules, species, class, second, background, &sp_name);
     let ui = sect(page, &mut hidden, tab == CreateTab::Class);
-    let class_tools_open = tools_section(ui, &mut app.draft, &opts.rules, species, class, background, &cl_name);
+    let class_tools_open = tools_section(ui, &mut app.draft, &opts.rules, species, class, second, background, &cl_name)
+        + second.map(|c2| tools_section(ui, &mut app.draft, &opts.rules, species, class, second, background, &c2.name)).unwrap_or(0);
     for (t, n, from) in [(CreateTab::Background, bg_open, &bg_name), (CreateTab::Race, race_open, &sp_name), (CreateTab::Class, class_tools_open, &cl_name)] {
         st.open[ix(t)] += n;
         if n > 0 {
@@ -1100,22 +1354,31 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
     }
 
     // ------------------------------------------------------------ improvements
-    let levels = class.map(|c| builder::improvement_levels(c, level)).unwrap_or_default();
-    app.draft.advancements.retain(|a| levels.contains(&a.level));
+    // each class's own improvement levels (a multiclassed character gets them from both)
+    let mut levels: Vec<(String, u32, String)> = Vec::new();
+    if let Some(c1) = class {
+        let l1 = app.draft.classes.first().map(|c| c.level).unwrap_or(level);
+        levels.extend(builder::improvement_levels(c1, l1).into_iter().map(|l| (String::new(), l, if second.is_some() { format!("{} level {l}", c1.name) } else { format!("Level {l}") })));
+    }
+    if let Some(c2) = second {
+        let l2 = app.draft.classes.get(1).map(|c| c.level).unwrap_or(0);
+        levels.extend(builder::improvement_levels(c2, l2).into_iter().map(|l| (c2.id.clone(), l, format!("{} level {l}", c2.name))));
+    }
+    app.draft.advancements.retain(|a| levels.iter().any(|(k, l, _)| *k == a.class && *l == a.level));
     let mut improvements_open = 0usize;
     // class options (tag `option`) are picked under Choices, not here
     let general_feats: Vec<&dnd_core::Feat> = opts.feats.iter().filter(|f| !builder::is_option_feat(f)).collect();
     if !levels.is_empty() {
         theme::section(ui, "Improvements");
         ui.label(theme::muted("At each of these levels raise one ability by 2, two abilities by 1, or take a feat.").small());
-        for l in &levels {
-            let mut adv = app.draft.advancements.iter().find(|a| a.level == *l).cloned().unwrap_or(Advancement { level: *l, ..Default::default() });
+        for (key, l, label) in &levels {
+            let mut adv = app.draft.advancements.iter().find(|a| a.level == *l && a.class == *key).cloned().unwrap_or(Advancement { level: *l, class: key.clone(), ..Default::default() });
             let before = adv.clone();
             theme::card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 let spent: i32 = adv.ability_increases.values().sum();
                 ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new(format!("Level {l}")).strong().size(16.0));
+                    ui.label(egui::RichText::new(label).strong().size(16.0));
                     let mut feat_mode = adv.feat.is_some();
                     if theme::chip(ui, !feat_mode, "Abilities").clicked() {
                         feat_mode = false;
@@ -1128,7 +1391,7 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
                 });
                 if adv.feat.is_some() {
                     let mut id = adv.feat.clone().unwrap_or_default();
-                    let note_id = egui::Id::new(("feat_note", *l));
+                    let note_id = egui::Id::new(("feat_note", key, *l));
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().button_padding = egui::vec2(12.0, 8.0);
                         for f in &general_feats {
@@ -1178,8 +1441,8 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
             if !done {
                 improvements_open += 1;
             }
-            if adv != before || !app.draft.advancements.iter().any(|a| a.level == *l) {
-                app.draft.advancements.retain(|a| a.level != *l);
+            if adv != before || !app.draft.advancements.iter().any(|a| a.level == *l && a.class == *key) {
+                app.draft.advancements.retain(|a| !(a.level == *l && a.class == *key));
                 if adv.feat.is_some() || !adv.ability_increases.is_empty() {
                     app.draft.advancements.push(adv);
                 }
@@ -1193,15 +1456,32 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
     let granted = builder::granted_skills(lib, &app.draft, &sheet);
     let given = |key: &str| granted.iter().find(|(k, _)| k == key).map(|(_, from)| from.clone());
     let skill_name = |key: &str| opts.rules.skill(key).map(|s| s.name.clone()).unwrap_or_else(|| key.replace('_', " "));
-    let class_skills = class.map(|c| (c.skill_choices.count as usize, builder::skill_options(c, &opts.rules)));
-    if let Some((max, options)) = &class_skills {
-        app.draft.skill_proficiencies.retain(|s| options.contains(s));
-        // a skill the character already has is not worth a class pick
-        app.draft.skill_proficiencies.retain(|s| given(s).is_none());
-        app.draft.skill_proficiencies.truncate(*max);
-        skills_short = max.saturating_sub(app.draft.skill_proficiencies.len());
+    // each class's picks: the first class's skill choices, the second class's multiclass ones
+    let groups: Vec<(&dnd_core::Class, usize, Vec<String>)> = [class.map(|c| (c, true)), second.map(|c| (c, false))]
+        .into_iter()
+        .flatten()
+        .map(|(c, first)| {
+            let (n, from) = builder::class_skill_picks(c, first, &opts.rules);
+            (c, n, from)
+        })
+        .collect();
+    // the draft's picks, shared out: the second class's are the ones it noted
+    let noted2 = skills2(&app.draft);
+    let mut picks: Vec<Vec<String>> = vec![Vec::new(); groups.len()];
+    for s in &app.draft.skill_proficiencies {
+        let g = if groups.len() > 1 && noted2.contains(s) { 1 } else { 0 };
+        if let Some(p) = picks.get_mut(g) {
+            p.push(s.clone());
+        }
     }
-    let class_max = class_skills.as_ref().map(|(m, _)| *m).unwrap_or(0);
+    for (g, (_, max, from)) in groups.iter().enumerate() {
+        let earlier: Vec<String> = picks[..g].concat();
+        // only from that class's list, not one the character already has, no more than it allows
+        picks[g].retain(|s| from.contains(s) && given(s).is_none() && !earlier.contains(s));
+        picks[g].truncate(*max);
+        skills_short += max.saturating_sub(picks[g].len());
+    }
+    let class_max: usize = groups.iter().map(|(_, n, _)| *n).sum();
     if class_max > 0 || !granted.is_empty() {
         theme::section(ui, "Skills");
     }
@@ -1219,34 +1499,56 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
             }
         });
     }
-    if let (Some(c), Some((max, options))) = (class, &class_skills) {
+    for (g, (c, max, options)) in groups.iter().enumerate() {
         let max = *max;
-        let picked = app.draft.skill_proficiencies.len();
-        if max > 0 {
-            ui.label(theme::muted(format!("{}: choose {max} · {picked} chosen", c.name)));
-            for key in options {
-                let name = skill_name(key);
-                if let Some(from) = given(key) {
-                    let mut yes = true;
-                    ui.add_enabled(false, egui::Checkbox::new(&mut yes, format!("{name}  (from {from})")));
-                    continue;
-                }
-                let mut on = app.draft.skill_proficiencies.contains(key);
-                let changed = ui
-                    .horizontal(|ui| {
-                        let c = ui.add_enabled(on || picked < max, egui::Checkbox::new(&mut on, egui::RichText::new(name).size(16.0))).changed();
-                        dnd_mapview::help::term(ui, key);
-                        c
-                    })
-                    .inner;
-                if changed {
-                    if on {
-                        app.draft.skill_proficiencies.push(key.clone());
-                    } else {
-                        app.draft.skill_proficiencies.retain(|s| s != key);
-                    }
+        if max == 0 {
+            continue;
+        }
+        let picked = picks[g].len();
+        let title = if g == 0 { format!("{}: choose {max} · {picked} chosen", c.name) } else { format!("{} (multiclass): choose {max} · {picked} chosen", c.name) };
+        ui.add_space(4.0);
+        ui.label(theme::muted(title));
+        for key in options {
+            let name = skill_name(key);
+            if let Some(from) = given(key) {
+                let mut yes = true;
+                ui.add_enabled(false, egui::Checkbox::new(&mut yes, format!("{name}  (from {from})")));
+                continue;
+            }
+            // taken in the other class's list
+            if let Some(o) = (0..groups.len()).find(|&o| o != g && picks[o].contains(key)) {
+                let mut yes = true;
+                ui.add_enabled(false, egui::Checkbox::new(&mut yes, format!("{name}  (your {} pick)", groups[o].0.name)));
+                continue;
+            }
+            let mut on = picks[g].contains(key);
+            let changed = ui
+                .horizontal(|ui| {
+                    let c = ui.add_enabled(on || picked < max, egui::Checkbox::new(&mut on, egui::RichText::new(name).size(16.0))).changed();
+                    dnd_mapview::help::term(ui, key);
+                    c
+                })
+                .inner;
+            if changed {
+                if on {
+                    picks[g].push(key.clone());
+                } else {
+                    picks[g].retain(|s| s != key);
                 }
             }
+        }
+    }
+    // back on the draft: all the picks, and which are the second class's
+    let all: Vec<String> = picks.concat();
+    if class.is_some() && all != app.draft.skill_proficiencies {
+        app.draft.skill_proficiencies = all;
+    }
+    let second_picks = picks.get(1).cloned().unwrap_or_default();
+    if second_picks != noted2 {
+        if second_picks.is_empty() {
+            app.draft.custom.remove(SKILLS2_KEY);
+        } else {
+            app.draft.custom.insert(SKILLS2_KEY.into(), second_picks.join(","));
         }
     }
 
@@ -1450,7 +1752,14 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
     // ------------------------------------------------------------ hit points (Class tab)
     let ui = sect(page, &mut hidden, tab == CreateTab::Class);
     if let (Some(c), true) = (class, level > 1) {
-        hit_points_section(ui, &mut app.draft, c.hit_die, level, sheet.hp_max, sheet.ability_mods.get("con").copied().unwrap_or(0));
+        let con = sheet.ability_mods.get("con").copied().unwrap_or(0);
+        let l1 = app.draft.classes.first().map(|c| c.level).unwrap_or(level);
+        // the first class's rows; a second class's rows after them, then the total
+        hit_points_section(ui, &mut app.draft, 0, second.map(|_| c.name.as_str()), c.hit_die, l1, if second.is_none() { Some((level, sheet.hp_max)) } else { None }, con);
+        if let Some(c2) = second {
+            let l2 = app.draft.classes.get(1).map(|c| c.level).unwrap_or(0);
+            hit_points_section(ui, &mut app.draft, 1, Some(&c2.name), c2.hit_die, l2, Some((level, sheet.hp_max)), con);
+        }
     }
 
     // ------------------------------------------------------------ story (Background tab)
@@ -1482,6 +1791,10 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
     }
     if needs_subclass {
         problems.push((Some(CreateTab::Class), format!("Pick {}", builder::a_or_an(&class.map(|c| c.subclass_label.to_lowercase()).filter(|l| !l.is_empty()).unwrap_or_else(|| "subclass".into())))));
+    }
+    // the second class (multiclassing): picked, its subclass, the scores both classes need
+    for p in &multiclass_problems {
+        problems.push((Some(CreateTab::Class), p.clone()));
     }
     if let Err(e) = builder::check_abilities(&app.draft.base_abilities, &app.draft.ability_method, &opts.rules, &rolled) {
         problems.push((Some(CreateTab::Stats), format!("Ability scores: {e}")));
@@ -1547,7 +1860,14 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
         let lines = [
             ("Background", background.map(|b| b.name.clone())),
             ("Race", species.map(|s| s.name.clone())),
-            ("Class", class.map(|c| format!("{} {level}{}", c.name, sub.map(|s| format!(" · {s}")).unwrap_or_default()))),
+            ("Class", class.map(|c| {
+                let l1 = app.draft.classes.first().map(|c| c.level).unwrap_or(level);
+                let first = format!("{} {l1}{}", c.name, sub.clone().map(|s| format!(" · {s}")).unwrap_or_default());
+                match (second, app.draft.classes.get(1)) {
+                    (Some(c2), Some(cl2)) => format!("{first} / {} {}", c2.name, cl2.level),
+                    _ => first,
+                }
+            })),
         ];
         for (what, v) in lines {
             ui.horizontal_wrapped(|ui| {
@@ -1579,6 +1899,31 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
         }
     });
 
+    // ------------------------------------------------------------ where it plays (Finish tab)
+    // only a character assigned to a game goes to that DM, and it stays on this device too
+    theme::section(ui, "Play it in");
+    let with_dm = rebuilds(&app.draft).is_some();
+    let mut games: Vec<(String, String)> = app.config.games.iter().map(|g| (g.server_url.clone(), g.campaign.clone())).collect();
+    if let Some(g) = app.current_game() {
+        if !games.iter().any(|(u, c)| *u == g.0 && (*c == g.1 || g.1.is_empty())) {
+            games.push(g);
+        }
+    }
+    let assigned = assigned_game(&app.draft);
+    let key = |g: &Option<(String, String)>| g.as_ref().map(|(u, c)| format!("{u}|{c}")).unwrap_or_default();
+    let mut current = key(&assigned);
+    let mut options: Vec<(String, String)> = vec![(String::new(), "Only on this phone".to_string())];
+    options.extend(games.iter().map(|(u, c)| (format!("{u}|{c}"), if c.is_empty() { u.clone() } else { c.clone() })));
+    if with_dm {
+        ui.label(egui::RichText::new(format!("With the DM in {}", options.iter().find(|(k, _)| *k == current).map(|(_, n)| n.clone()).unwrap_or_else(|| "their game".into()))).color(theme::GOOD));
+    } else {
+        ui.label(theme::muted("Pick a DM's game to play this character there: it goes to that DM once it is finished and you are joined to their game. It stays on this phone too.").small());
+        if chips(ui, &mut current, &options) {
+            let game = games.iter().find(|(u, c)| format!("{u}|{c}") == current).map(|(u, c)| (u.as_str(), c.as_str()));
+            set_assigned_game(&mut app.draft, game);
+        }
+    }
+
     // ------------------------------------------------------------ the DM's copy (Finish tab)
     theme::section(ui, "The DM's copy");
     // what is left, each with a way to the tab it is on
@@ -1605,12 +1950,15 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
     let by_itself = app.sends_by_itself();
     let complete = problems.is_empty() && open.is_empty();
     // one plain line on where the character stands with the DM
-    if !problems.is_empty() {
-        ui.label(theme::muted("It goes to the DM by itself once the points above are done."));
+    let to_game = assigned_game(&app.draft).is_some();
+    if !to_game && rebuilds(&app.draft).is_none() {
+        ui.label(theme::muted("Kept on this phone only. Pick a game under Play it in to send it to that DM."));
+    } else if !problems.is_empty() {
+        ui.label(theme::muted("It goes to the DM of its game once the points above are done."));
     } else if !open.is_empty() && !with_dm && app.draft_sending.is_none() {
-        ui.label(theme::muted("It goes to the DM by itself once everything above is chosen."));
+        ui.label(theme::muted("It goes to the DM of its game once everything above is chosen."));
     } else if !app.online {
-        ui.label(theme::muted("Finished. Not connected: it is saved on this device and goes to the DM by itself when you join, before the game starts."));
+        ui.label(theme::muted("Finished. Not connected: it is saved on this device and goes to the DM of its game when you join it, before the game starts."));
     } else if app.game_live() {
         ui.label(theme::muted("The game has started, so the DM hands out characters now. Your draft is kept for next time."));
     } else if given_by_dm {

@@ -3,7 +3,7 @@
 //! campaign's other characters to choose from. Also the waiting room while
 //! the device has no character yet.
 
-use crate::app::{PlayerApp, Screen};
+use crate::app::PlayerApp;
 use crate::client::Cmd;
 use crate::theme;
 
@@ -27,7 +27,7 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
             if ui.button("‹").clicked() {
                 match playing.clone() {
                     Some(id) if app.browsing => app.open_character(&id),
-                    _ => app.screen = Screen::Connect,
+                    _ => app.go_home(),
                 }
             }
             ui.heading(theme::accent(title));
@@ -112,7 +112,7 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
                     }
                     ui.add_space(18.0);
                     if ui.button("Wrong name? Change it").clicked() {
-                        app.screen = Screen::Connect;
+                        app.go_home();
                     }
                 });
                 return;

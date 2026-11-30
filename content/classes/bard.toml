@@ -74,3 +74,9 @@ description = "Choose two spells from any class's spell list (cantrips allowed) 
 name = "Superior Inspiration"
 level = 20
 description = "When you roll initiative and have no uses of Bardic Inspiration left, you regain one use."
+
+# what multiclassing into this class gives (SRD)
+[multiclass]
+armor = ["light"]
+tools = ["one musical instrument of your choice"]
+skills = 1

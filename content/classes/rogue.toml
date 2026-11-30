@@ -83,3 +83,9 @@ level = 20
 description = "If your attack misses a target in range, you can turn the miss into a hit. Or, if you fail an ability check, you can treat the d20 roll as a 20."
 uses = "1"
 recharge = "short_rest"
+
+# what multiclassing into this class gives (SRD)
+[multiclass]
+armor = ["light"]
+tools = ["thieves' tools"]
+skills = 1

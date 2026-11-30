@@ -215,6 +215,26 @@ pub struct LocalRow {
     pub open: Vec<String>,
     /// This is the draft the builder opens on.
     pub active: bool,
+    /// The game the player assigned it to (its campaign, or the DM's address); None: this device only.
+    pub game: Option<String>,
+    /// The DM's copy of it, once the DM has it.
+    pub dm_id: Option<String>,
+    /// Assigned to the game this device is joined to.
+    pub here: bool,
+}
+
+/// The character is assigned to this game (DM address, campaign). A campaign
+/// not known yet on either side matches any at that address.
+fn assigned_to(d: &Character, game: &Option<(String, String)>) -> bool {
+    match (crate::ui::create::assigned_game(d), game) {
+        (Some((url, campaign)), Some((here, here_campaign))) => url == *here && (campaign.is_empty() || here_campaign.is_empty() || campaign == *here_campaign),
+        _ => false,
+    }
+}
+
+/// The game a character is assigned to, for people: its campaign, or the DM's address.
+fn game_label(d: &Character) -> Option<String> {
+    crate::ui::create::assigned_game(d).map(|(url, campaign)| if campaign.is_empty() { url } else { campaign })
 }
 
 /// A draft with nothing chosen yet is not worth keeping.
@@ -360,6 +380,16 @@ impl PlayerApp {
         }
         // (with a start tab and no copy yet, the sheet opens when the DM answers)
         app
+    }
+
+    /// Back to the main page (make a character, your characters, browse, your
+    /// games), and stay there: the app doesn't open the sheet again by itself,
+    /// not even when it reconnects, until the player joins or opens it.
+    pub fn go_home(&mut self) {
+        self.flush_edits(true);
+        self.stay_home = true;
+        self.browsing = false;
+        self.screen = Screen::Connect;
     }
 
     /// On the main page or the list of characters reached from it: screens the
@@ -719,6 +749,24 @@ impl PlayerApp {
         self.draft_saved_at = Instant::now();
     }
 
+    /// Assign one of the characters on this device to a game, or (None) keep
+    /// it on this device only. An assigned character goes to that DM once it
+    /// is finished and the device is joined to that game.
+    pub fn assign_game(&mut self, key: &str, game: Option<(String, String)>) {
+        let game = game.as_ref().map(|(u, c)| (u.as_str(), c.as_str()));
+        if key == self.draft_key {
+            crate::ui::create::set_assigned_game(&mut self.draft, game);
+            self.save_draft();
+        } else if let Some(p) = self.shelf.iter_mut().find(|p| p.key == key) {
+            crate::ui::create::set_assigned_game(&mut p.draft, game);
+            self.store.save_draft(key, &p.draft);
+        }
+        self.refused_keys.retain(|k| k != key);
+        // the next one to go is looked for straight away
+        self.shelf_checked = Instant::now().checked_sub(Duration::from_secs(1)).unwrap_or_else(Instant::now);
+        self.persist();
+    }
+
     /// Throw away the draft open in the builder (the others stay).
     pub fn discard_draft(&mut self) {
         if !self.draft_key.is_empty() {
@@ -830,7 +878,7 @@ impl PlayerApp {
                 self.shelf[i].problem = Some(p);
             }
             let p = &self.shelf[i];
-            rows.push(LocalRow { key: p.key.clone(), name: name(&p.draft), problem: p.problem.clone().flatten(), open: crate::ui::create::open_picks(&p.draft), active: false });
+            rows.push(LocalRow { key: p.key.clone(), name: name(&p.draft), problem: p.problem.clone().flatten(), open: crate::ui::create::open_picks(&p.draft), active: false, game: game_label(&p.draft), dm_id: crate::ui::create::rebuilds(&p.draft), here: assigned_to(&p.draft, &self.current_game()) });
         }
         if !self.draft.ability_method.is_empty() && !is_blank(&self.draft) {
             if self.draft_key.is_empty() {
@@ -840,7 +888,7 @@ impl PlayerApp {
                 Some(lib) => self.draft_problem_with(lib),
                 None => missing(),
             };
-            rows.push(LocalRow { key: self.draft_key.clone(), name: name(&self.draft), problem, open: crate::ui::create::open_picks(&self.draft), active: true });
+            rows.push(LocalRow { key: self.draft_key.clone(), name: name(&self.draft), problem, open: crate::ui::create::open_picks(&self.draft), active: true, game: game_label(&self.draft), dm_id: crate::ui::create::rebuilds(&self.draft), here: assigned_to(&self.draft, &self.current_game()) });
         }
         self.builder_lib = lib;
         rows.sort_by(|a, b| a.key.cmp(&b.key));
@@ -945,7 +993,9 @@ impl PlayerApp {
             return;
         }
         self.shelf_checked = Instant::now();
-        let ready = |d: &Character| crate::ui::create::rebuilds(d).is_none() && crate::ui::create::open_picks(d).is_empty();
+        // only characters the player assigned to this game go, and only once
+        let game = self.current_game();
+        let ready = |d: &Character| crate::ui::create::rebuilds(d).is_none() && crate::ui::create::open_picks(d).is_empty() && assigned_to(d, &game);
         // the draft in the builder's place goes first, if it can go
         if !self.draft.ability_method.is_empty() && ready(&self.draft) && !self.refused_keys.contains(&self.draft_key) {
             let form = self.upload_form();
@@ -990,6 +1040,19 @@ impl PlayerApp {
         self.send_form(form, replace);
     }
 
+    /// The game this device is joined to: the DM's address and campaign
+    /// (the campaign is empty until the server has said which it runs).
+    pub fn current_game(&self) -> Option<(String, String)> {
+        let url = self.config.server_url.trim();
+        (!url.is_empty()).then(|| (url.to_string(), self.config.campaign.clone()))
+    }
+
+    /// The player assigned this character to the game this device is joined
+    /// to: only then does it go to the DM.
+    pub fn assigned_here(&self, d: &Character) -> bool {
+        assigned_to(d, &self.current_game())
+    }
+
     /// False when the DM's app is too old to keep several characters per
     /// player: it would replace the one this device plays instead of adding.
     /// (A newer server always lists the played character in `mine`.)
@@ -1017,6 +1080,8 @@ impl PlayerApp {
             _ if rebuilds.is_some() => None,
             // adding to an older DM app would overwrite the character this device plays
             _ if !self.server_keeps_all() => None,
+            // only a character the player assigned to this game goes to its DM
+            _ if !self.assigned_here(&self.draft) => None,
             _ => Some(None),
         }
     }
@@ -1067,9 +1132,9 @@ impl PlayerApp {
         self.auto_send(true);
         let done = self.draft_sending.is_none() && self.draft_sent.is_some() && self.draft_sent == Some(self.upload_form());
         if done {
-            // the DM has exactly this character; nothing is left to draft
-            self.discard_draft();
-            self.draft_made = None;
+            // the DM has exactly this character: it stays on this device too,
+            // linked to the DM's copy, with the player's other characters
+            self.park_draft();
         }
         let assigned = self.seat.as_ref().and_then(|s| s.character.clone());
         match assigned {
@@ -1306,11 +1371,15 @@ impl PlayerApp {
                         self.persist();
                         self.set_status("Saved to the DM", false);
                     } else {
-                        // sent from the main page (the characters built before
-                        // joining go one after the other): stay on it
+                        // sent from the main page (the characters assigned to
+                        // this game go one after the other): stay on it. The
+                        // character stays on this device too, linked to the
+                        // DM's copy, so it is never sent twice
                         let was = self.screen;
                         let home = self.at_home();
-                        self.discard_draft();
+                        crate::ui::create::set_rebuilds(&mut self.draft, seat.character.as_deref());
+                        self.save_draft();
+                        self.park_draft();
                         self.draft_made = None;
                         if !home {
                             self.screen = Screen::Pick;
@@ -1571,6 +1640,14 @@ impl eframe::App for PlayerApp {
                 self.draft.species = p.first().map(|s| s.to_string()).unwrap_or_default();
                 self.draft.classes = vec![dnd_core::ClassLevel { class: p.get(1).map(|s| s.to_string()).unwrap_or_default(), level: p.get(3).and_then(|l| l.parse().ok()).unwrap_or(self.start_level()), ..Default::default() }];
                 self.draft.background = p.get(2).map(|s| s.to_string()).unwrap_or_default();
+                // a fifth part "rogue:2" adds a second class with that many of the levels
+                if let Some((c2, l2)) = p.get(4).and_then(|s| s.split_once(':')).and_then(|(c, l)| l.parse::<u32>().ok().map(|l| (c.to_string(), l))) {
+                    let total = self.draft.classes[0].level;
+                    if l2 >= 1 && l2 < total {
+                        self.draft.classes[0].level = total - l2;
+                        self.draft.classes.push(dnd_core::ClassLevel { class: c2, level: l2, ..Default::default() });
+                    }
+                }
             }
         }
         if self.builder.is_some() {
@@ -1686,7 +1763,35 @@ mod tests {
     }
 
     #[test]
-    fn draft_finished_offline_goes_to_the_dm_on_join() {
+    fn main_menu_stays_open_after_joining() {
+        let (_world, _server, url) = table();
+        let dir = scratch_dir("home");
+        let mut app = PlayerApp::with_context(&egui::Context::default(), dir.clone());
+        app.open_builder();
+        app.draft = finished_draft("Pip");
+        crate::ui::create::set_assigned_game(&mut app.draft, Some((&url, "")));
+        app.save_draft();
+        app.screen = Screen::Connect;
+        join(&mut app, &url, "Tony");
+        frames(&mut app, "the sheet after joining", |a| a.screen == Screen::Sheet && a.sheet.is_some());
+
+        // back to the main menu (browse, your characters, your games)
+        app.go_home();
+        assert_eq!(app.screen, Screen::Connect);
+        // the app reconnects (the DM's server answers with a fresh seat): it stays
+        let _ = app.client.tx.send(app.connect_cmd());
+        idle(&mut app);
+        idle(&mut app);
+        assert!(app.online, "still connected");
+        assert_eq!(app.screen, Screen::Connect, "the main menu stays open");
+        // and the sheet is one tap away
+        app.open_dm_character();
+        frames(&mut app, "the sheet again", |a| a.screen == Screen::Sheet);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn only_a_character_assigned_to_the_game_goes_to_its_dm_and_stays_here() {
         let (world, _server, url) = table();
         let dir = scratch_dir("join");
         let mut app = PlayerApp::with_context(&egui::Context::default(), dir.clone());
@@ -1697,16 +1802,30 @@ mod tests {
         assert!(app.draft_problem().is_none(), "the draft is finished: {:?}", app.draft_problem());
         app.screen = Screen::Connect;
 
+        // joined, but not assigned to this game: it stays on this device only
         join(&mut app, &url, "Tony");
-        frames(&mut app, "the character on the DM's side and its sheet on the phone", |a| a.screen == Screen::Sheet && a.sheet.is_some());
+        frames(&mut app, "connected", |a| a.online && a.seat.is_some());
+        idle(&mut app);
+        idle(&mut app);
+        assert!(world.read().unwrap().campaign.character("yes").is_none(), "nothing goes to the DM unasked");
+        assert_eq!(app.local_rows().len(), 1, "still on the device");
 
+        // assigned to this game: it goes to the DM, and stays on the device, linked to the DM's copy
+        let key = app.local_rows()[0].key.clone();
+        app.assign_game(&key, app.current_game());
+        frames(&mut app, "the character on the DM's side", |_| world.read().unwrap().campaign.character("yes").is_some());
+        let linked = |a: &PlayerApp| a.shelf.iter().map(|p| &p.draft).chain(std::iter::once(&a.draft)).any(|d| crate::ui::create::rebuilds(d).as_deref() == Some("yes"));
+        frames(&mut app, "the draft back with the others, linked to the DM's copy", |a| a.draft_sending.is_none() && linked(a));
         let w = world.read().unwrap();
-        let yes = w.campaign.character("yes").expect("the DM has Yes");
-        assert_eq!(yes.player, "Tony");
-        assert_eq!(app.config.character_id, "yes");
-        assert!(app.draft.ability_method.is_empty(), "the draft is used up");
-        assert!(app.store.load_drafts().is_empty(), "and gone from the device");
+        assert_eq!(w.campaign.character("yes").unwrap().player, "Tony");
         assert!(w.campaign.log.iter().any(|l| l.text == "'Tony' made the character Yes"));
+        drop(w);
+        let rows = app.local_rows();
+        assert_eq!(rows.len(), 1, "kept on the device, once: {:?}", rows.iter().map(|r| (&r.name, &r.dm_id)).collect::<Vec<_>>());
+        assert_eq!(app.store.load_drafts().len() + usize::from(!app.draft.ability_method.is_empty()), 1, "and saved there");
+        // never sent twice
+        idle(&mut app);
+        assert_eq!(world.read().unwrap().campaign.characters.iter().filter(|c| c.name == "Yes").count(), 1);
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1782,10 +1901,15 @@ mod tests {
         assert_eq!(app.local_rows().len(), 3);
         assert_eq!(app.character.as_ref().map(|c| c.name.clone()), Some("Birch".to_string()), "Previous character");
 
+        // the player picks this game for all three (the unfinished one waits until it is finished)
+        for r in app.local_rows() {
+            app.assign_game(&r.key, Some((url.clone(), String::new())));
+        }
         join(&mut app, &url, "Tony");
+        let linked = |a: &PlayerApp| a.shelf.iter().map(|p| &p.draft).chain(std::iter::once(&a.draft)).filter(|d| crate::ui::create::rebuilds(d).is_some()).count();
         frames(&mut app, "both finished characters on the DM's side", |a| {
             let w = world.read().unwrap();
-            w.campaign.character("ash").is_some() && w.campaign.character("birch").is_some() && a.draft_sending.is_none() && a.shelf.len() + usize::from(!a.draft.ability_method.is_empty()) == 1
+            w.campaign.character("ash").is_some() && w.campaign.character("birch").is_some() && a.draft_sending.is_none() && linked(a) == 2
         });
         {
             let w = world.read().unwrap();
@@ -1794,7 +1918,11 @@ mod tests {
         }
         let mine: Vec<String> = app.my_characters().into_iter().map(|c| c.id).collect();
         assert!(mine.contains(&"ash".to_string()) && mine.contains(&"birch".to_string()));
-        assert_eq!(app.local_rows()[0].name, "No name yet", "the unfinished one stays on the device");
+        // all three stay on the device: the two the DM has, linked to its copies, and the unfinished one
+        let rows = app.local_rows();
+        assert_eq!(rows.len(), 3);
+        assert!(rows.iter().any(|r| r.name == "No name yet" && r.dm_id.is_none()), "the unfinished one stays on the device");
+        assert_eq!(rows.iter().filter(|r| r.dm_id.is_some()).count(), 2);
         drop(world);
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -1810,6 +1938,8 @@ mod tests {
         // not finished yet: nothing goes
         app.open_builder();
         app.draft = finished_draft("");
+        // the player means to play it in this game
+        crate::ui::create::set_assigned_game(&mut app.draft, Some((&url, "")));
         pause(&mut app);
         idle(&mut app);
         assert!(app.draft_sending.is_none() && world.read().unwrap().campaign.characters.is_empty());
@@ -1850,6 +1980,7 @@ mod tests {
 
         // a second finished character is added, not swapped for Rook: both are the player's
         app.draft = finished_draft("Other");
+        crate::ui::create::set_assigned_game(&mut app.draft, Some((&url, "")));
         frames(&mut app, "Other on the DM's side", |a| a.seat.as_ref().map(|s| s.character.as_deref() == Some("other")).unwrap_or(false));
         {
             let w = world.read().unwrap();

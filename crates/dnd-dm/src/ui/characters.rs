@@ -406,9 +406,16 @@ fn build_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, st: &mut Char
     // class options (tag `option`) are picked above, not as general feats
     let feats: Vec<(String, String)> = lib.list(Kind::Feat).into_iter().filter(|(id, _)| lib.feats.get(id).map(|f| !dnd_core::builder::is_option_feat(f)).unwrap_or(true)).collect();
     let mut remove: Option<usize> = None;
+    // a multiclassed character's improvements each belong to one class (empty id: the first)
+    let class_opts: Vec<(String, String)> = ch.classes.iter().enumerate().filter_map(|(i, cl)| lib.classes.get(&cl.class).map(|c| (if i == 0 { String::new() } else { c.id.clone() }, c.name.clone()))).collect();
     for (i, adv) in ch.advancements.iter_mut().enumerate() {
         let adv_why = reasons(&problems, Area::Advancement, &adv.level.to_string());
         let row = ui.horizontal_wrapped(|ui| {
+            if class_opts.len() > 1 {
+                let first = class_opts[0].1.clone();
+                let rest: Vec<(String, String)> = class_opts[1..].to_vec();
+                crate::ui::id_combo(ui, ("advclass", i), &mut adv.class, &rest, &first);
+            }
             ui.label("Level");
             ui.add(egui::DragValue::new(&mut adv.level).range(1..=20));
             for k in ABILITY_KEYS {
@@ -521,6 +528,8 @@ fn build_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, st: &mut Char
     let species = lib.species.get(&ch.species);
     let background = lib.backgrounds.get(&ch.background);
     let class = ch.classes.first().and_then(|c| lib.classes.get(&c.class));
+    // a second class (multiclassing) adds only the tools multiclassing into it gives
+    let second = ch.classes.get(1).and_then(|c| lib.classes.get(&c.class));
 
     // ---- languages: the race and background's, then a pick for each free choice
     heading(ui, "Languages");
@@ -546,7 +555,7 @@ fn build_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, st: &mut Char
     // ---- tools: the race, class and background's, then a pick for each choice
     heading(ui, "Tools");
     {
-        let (fixed, slots) = dnd_core::builder::tool_grants(&lib.rules, species, class, background);
+        let (fixed, slots) = dnd_core::builder::tool_grants_with(&lib.rules, species, class, second, background);
         let given = |t: &str| fixed.iter().any(|(x, _)| x.eq_ignore_ascii_case(t));
         let picks: Vec<String> = ch.tool_proficiencies.iter().filter(|t| !given(t)).cloned().collect();
         let as_opts = |v: Vec<String>, chosen: &[String]| -> Vec<(String, String)> {

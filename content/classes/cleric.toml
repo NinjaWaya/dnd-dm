@@ -53,3 +53,7 @@ level = 10
 description = "Action: describe the help you seek and roll d100; if the roll is no higher than your cleric level, your deity intervenes (the DM chooses how). On a success you can't use this again for 7 days, otherwise until after a long rest. From 20th level it succeeds automatically."
 uses = "1"
 recharge = "long_rest"
+
+# what multiclassing into this class gives (SRD)
+[multiclass]
+armor = ["light", "medium", "shields"]

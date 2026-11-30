@@ -19,31 +19,65 @@ pub fn show(app: &mut PlayerApp, ui: &mut egui::Ui, heading: &str) -> bool {
             ui.set_width(ui.available_width());
             ui.label(egui::RichText::new(&row.name).strong().size(18.0));
             let sending = row.active && app.draft_sending.is_some();
+            let with_dm = row.dm_id.is_some();
             let (line, colour) = if sending {
                 ("Going to the DM…".to_string(), theme::ORANGE)
             } else if app.was_refused(&row.key) {
                 ("The DM's server didn't take it. Edit it and it is sent again.".to_string(), theme::BAD)
+            } else if let (true, Some(g)) = (with_dm, &row.game) {
+                (format!("With the DM in {g}"), theme::GOOD)
             } else if let Some(p) = &row.problem {
                 (format!("Not finished: {p}"), theme::MUTED)
             } else if !row.open.is_empty() {
                 (format!("Has a sheet. Still to choose: {}", row.open.join(", ")), theme::MUTED)
-            } else if app.online {
-                ("Finished".to_string(), theme::GOOD)
+            } else if let Some(g) = &row.game {
+                (if row.here && app.online { format!("Finished: going to {g}") } else { format!("Finished: goes to {g} when you join it") }, theme::GOOD)
             } else {
-                ("Finished: goes to the DM when you join".to_string(), theme::GOOD)
+                ("Finished · only on this phone".to_string(), theme::GOOD)
             };
             ui.add(egui::Label::new(egui::RichText::new(line).color(colour)).wrap());
+            if row.game.is_none() && !with_dm {
+                ui.add(egui::Label::new(theme::muted("Play it with a DM: join their game and tap \"Play it in…\" (or pick the game on the builder's Finish tab).").small()).wrap());
+            }
+            // the game this device is joined to, if it takes new characters
+            let joined = app.current_game().filter(|_| app.online && app.can_create());
+            let campaign = app.config.campaign.clone();
             ui.horizontal_wrapped(|ui| {
-                if ui.add_enabled(row.problem.is_none(), egui::Button::new("Character Sheet")).clicked() {
+                // a character the DM has: its live sheet from the DM when joined to that game
+                let live = with_dm && row.here && app.online;
+                if ui.add_enabled(live || row.problem.is_none(), egui::Button::new("Character Sheet")).clicked() {
                     app.delete_armed = None;
-                    app.view_local(&row.key);
+                    match (&row.dm_id, live) {
+                        (Some(id), true) => {
+                            app.stay_home = false;
+                            app.open_character(id);
+                        }
+                        _ => app.view_local(&row.key),
+                    }
                 }
                 if ui.add_enabled(!sending, egui::Button::new("Edit")).clicked() {
                     app.delete_armed = None;
                     app.edit_draft(&row.key);
                 }
+                if !with_dm {
+                    match (&row.game, &joined) {
+                        (None, Some(g)) => {
+                            let label = if campaign.is_empty() { "Play it in this game".to_string() } else { format!("Play it in {campaign}") };
+                            if ui.add_enabled(!sending, theme::primary(&label)).clicked() {
+                                app.assign_game(&row.key, Some(g.clone()));
+                            }
+                        }
+                        (Some(_), _) => {
+                            if ui.add_enabled(!sending, egui::Button::new("Keep on phone only")).clicked() {
+                                app.assign_game(&row.key, None);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
                 if app.delete_armed.as_deref() == Some(row.key.as_str()) {
-                    if ui.button(egui::RichText::new("Really delete? Tap again").color(theme::BAD)).clicked() {
+                    let ask = if with_dm { "Remove from this phone? The DM keeps theirs. Tap again" } else { "Really delete? Tap again" };
+                    if ui.button(egui::RichText::new(ask).color(theme::BAD)).clicked() {
                         app.delete_armed = None;
                         app.delete_draft(&row.key);
                     }
@@ -84,8 +118,35 @@ pub fn page(app: &mut PlayerApp, ctx: &egui::Context) {
                 app.new_character();
             }
 
-            // the character played at the DM's table, kept as a copy
-            if let Some(name) = app.dm_character() {
+            // every character the DM has for this player that isn't on this device
+            // (made before characters stayed on the device, or given by the DM)
+            let linked: Vec<String> = app.local_rows().into_iter().filter_map(|r| r.dm_id).collect();
+            let playing = app.seat.as_ref().and_then(|s| s.character.clone());
+            let with_dm: Vec<dnd_core::api::CharListed> = app.my_characters().into_iter().filter(|c| !linked.contains(&c.id)).collect();
+            if app.online && !with_dm.is_empty() {
+                let game = if app.config.campaign.is_empty() { "the DM's game".to_string() } else { app.config.campaign.clone() };
+                theme::section(ui, &format!("With the DM in {game}"));
+                for c in &with_dm {
+                    theme::card().show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(egui::RichText::new(&c.name).strong().size(18.0));
+                        let mut line = if c.class_line.is_empty() { format!("Level {}", c.level) } else { format!("{} · level {}", c.class_line, c.level) };
+                        if playing.as_deref() == Some(c.id.as_str()) {
+                            line.push_str(" · playing now");
+                        }
+                        ui.add(egui::Label::new(theme::muted(line)).wrap());
+                        if ui.button("Character Sheet").clicked() {
+                            app.stay_home = false;
+                            if playing.as_deref() != Some(c.id.as_str()) && app.can_choose() {
+                                // play this one: the DM's server is told, then its sheet opens
+                                let _ = app.client.tx.send(crate::client::Cmd::Claim(c.id.clone()));
+                            }
+                            app.open_character(&c.id);
+                        }
+                    });
+                }
+            } else if let Some(name) = app.dm_character() {
+                // offline: the character played at the DM's table, kept as a copy
                 theme::section(ui, "At the DM's table");
                 theme::card().show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -99,7 +160,7 @@ pub fn page(app: &mut PlayerApp, ctx: &egui::Context) {
             }
 
             if show(app, ui, "On this device") {
-                ui.label(theme::muted("Make as many as you like. Their sheets open here without a DM. The finished ones go to the DM by themselves when you join, before the game starts.").small());
+                ui.label(theme::muted("Make as many as you like. Their sheets open here without a DM. A character goes to a DM only when you pick their game for it, and it stays here too.").small());
             } else {
                 ui.add_space(14.0);
                 ui.label(theme::muted("No characters being built on this device. Create one: it is kept here, and you can open its sheet without a DM."));

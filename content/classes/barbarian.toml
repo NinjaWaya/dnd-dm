@@ -92,3 +92,8 @@ name = "Primal Champion"
 level = 20
 description = "Your Strength and Constitution scores increase by 4. Your maximum for those scores is now 24."
 modifiers = [{ target = "ability.str", op = "add", value = "4" }, { target = "ability.con", op = "add", value = "4" }]
+
+# what multiclassing into this class gives (SRD)
+[multiclass]
+armor = ["shields"]
+weapons = ["simple", "martial"]

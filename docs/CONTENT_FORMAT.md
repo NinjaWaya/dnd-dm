@@ -194,6 +194,12 @@ starting_equipment = ["…"]                # free text
 [skill_choices]
 count = 2
 from = ["acrobatics", "athletics"]        # empty = any
+multiclass_prerequisite = "Strength 13 or Dexterity 13"   # also "Dexterity 13 and Wisdom 13"
+[multiclass]                              # what multiclassing into it gives (SRD table)
+armor = ["light", "medium", "shields"]
+weapons = ["simple", "martial"]
+tools = ["thieves' tools"]              # read like tool_proficiencies
+skills = 1                                # to choose from its skill list
 [spellcasting]                            # optional; may also sit on a subclass
 ability = "int"
 progression = "full"                      # full | half | half_up (half caster from 1st level) | third | pact
@@ -210,6 +216,16 @@ list = ["mending", "fly"]                 # spells on this class's own list (see
 
 Slots come from `rules.toml` (`spell_slots`, `pact_slots`) using the usual
 multiclass caster-level maths.
+
+**Multiclassing.** A character's first class gives everything above; a class
+taken later gives only its `[multiclass]` proficiencies (a class without one,
+like the wizard, gives none). Saving throws come from the first class, and
+starting equipment too. The scores (with race bonuses and improvements) must
+meet the `multiclass_prerequisite` of every class the character has. Hit
+points: the first class's 1st level takes the whole die, every other level
+the average or a roll. Each class has its own improvements, at its own
+levels (`level` plus `class` on the advancement; an empty `class` is the
+first one). Players pick a second class on the builder's Class tab.
 
 Which spells a player may choose follows from these: with `spells_known` the
 character knows that many; with `spellbook_start` it has a book of that size;

@@ -211,36 +211,42 @@ pub fn check_with(lib: &Library, ch: &Character, sheet: &Sheet) -> Vec<Problem> 
         }
     }
 
-    // ---- ability score improvements (single class: we know which levels count)
-    if let [cl] = ch.classes.as_slice() {
-        if let Some(class) = lib.classes.get(&cl.class) {
-            let due = crate::builder::improvement_levels(class, cl.level);
-            for a in &ch.advancements {
-                if !due.contains(&a.level) {
-                    add(Area::Advancement, &a.level.to_string(), format!("No ability score improvement is due at level {} (a {} {} gets them at {})", a.level, class.name, cl.level, class.asi_levels.iter().map(|l| l.to_string()).collect::<Vec<_>>().join(", ")));
+    // ---- ability score improvements: each at its class's own levels
+    let classes: Vec<(&crate::model::Class, u32)> = ch.classes.iter().filter_map(|cl| lib.classes.get(&cl.class).map(|c| (c, cl.level))).collect();
+    if !classes.is_empty() {
+        for a in &ch.advancements {
+            // empty: the first class (older characters and single-class ones)
+            let found = if a.class.is_empty() { classes.first() } else { classes.iter().find(|(c, _)| c.id == a.class) };
+            match found {
+                Some((class, lvl)) => {
+                    let due = crate::builder::improvement_levels(class, *lvl);
+                    if !due.contains(&a.level) {
+                        add(Area::Advancement, &a.level.to_string(), format!("No ability score improvement is due at {} level {} (a {} {lvl} gets them at {})", class.name, a.level, class.name, class.asi_levels.iter().map(|l| l.to_string()).collect::<Vec<_>>().join(", ")));
+                    }
                 }
-                if a.feat.is_none() && a.ability_increases.values().sum::<i32>() != 2 {
-                    add(Area::Advancement, &a.level.to_string(), format!("Level {} improvement should add 2 points in total", a.level));
-                }
+                None => add(Area::Advancement, &a.level.to_string(), format!("Improvement at level {} is for '{}', a class this character doesn't have", a.level, a.class)),
+            }
+            if a.feat.is_none() && a.ability_increases.values().sum::<i32>() != 2 {
+                add(Area::Advancement, &a.level.to_string(), format!("Level {} improvement should add 2 points in total", a.level));
             }
         }
     }
 
-    // ---- skills (single class: the class says which and how many)
-    if let [cl] = ch.classes.as_slice() {
-        if let Some(class) = lib.classes.get(&cl.class) {
-            let allowed = crate::builder::skill_options(class, &lib.rules);
-            let from_bg: Vec<String> = lib.backgrounds.get(&ch.background).map(|b| b.skill_proficiencies.clone()).unwrap_or_default();
-            let class_picks: Vec<&String> = ch.skill_proficiencies.iter().filter(|s| !from_bg.contains(s)).collect();
-            for s in &class_picks {
-                if !allowed.contains(s) {
-                    let name = lib.rules.skill(s).map(|x| x.name.clone()).unwrap_or_else(|| s.to_string());
-                    add(Area::Skill, s, format!("{name} isn't on the {} skill list", class.name));
-                }
+    // ---- skills: the first class's choices, plus what multiclassing into each other class gives
+    if !classes.is_empty() {
+        let picks: Vec<(usize, Vec<String>)> = classes.iter().enumerate().map(|(i, (c, _))| crate::builder::class_skill_picks(c, i == 0, &lib.rules)).collect();
+        let from_bg: Vec<String> = lib.backgrounds.get(&ch.background).map(|b| b.skill_proficiencies.clone()).unwrap_or_default();
+        let class_picks: Vec<String> = ch.skill_proficiencies.iter().filter(|s| !from_bg.contains(s)).cloned().collect();
+        let names = classes.iter().map(|(c, _)| c.name.as_str()).collect::<Vec<_>>().join(" / ");
+        for s in &class_picks {
+            if !picks.iter().any(|(_, from)| from.contains(s)) {
+                let name = lib.rules.skill(s).map(|x| x.name.clone()).unwrap_or_else(|| s.to_string());
+                add(Area::Skill, s, format!("{name} isn't on the {names} skill list"));
             }
-            if class_picks.len() as u32 > class.skill_choices.count {
-                add(Area::Skill, "", format!("{} skills picked; a {} chooses {}", class_picks.len(), class.name, class.skill_choices.count));
-            }
+        }
+        if !crate::builder::skills_fit(&class_picks, &picks) {
+            let allowed: usize = picks.iter().map(|(n, _)| *n).sum();
+            add(Area::Skill, "", format!("{} skills picked; {names} choose {allowed}", class_picks.len()));
         }
     }
 

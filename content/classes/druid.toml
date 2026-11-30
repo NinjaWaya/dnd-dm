@@ -57,3 +57,7 @@ description = "You can cast many of your druid spells in any shape you take usin
 name = "Archdruid"
 level = 20
 description = "You can use Wild Shape an unlimited number of times, and you can ignore the verbal, somatic and non-costly material components of your druid spells."
+
+# what multiclassing into this class gives (SRD)
+[multiclass]
+armor = ["light", "medium", "shields"]

@@ -54,3 +54,8 @@ level = 20
 description = "Spend 1 minute entreating your patron to regain all your expended Pact Magic slots."
 uses = "1"
 recharge = "long_rest"
+
+# what multiclassing into this class gives (SRD)
+[multiclass]
+armor = ["light"]
+weapons = ["simple"]

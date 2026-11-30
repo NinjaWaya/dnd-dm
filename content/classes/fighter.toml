@@ -52,3 +52,8 @@ level = 9
 description = "Reroll a saving throw that you fail; you must use the new roll. Twice between long rests from 13th level, three times from 17th."
 uses = "if(class.fighter.level >= 17, 3, if(class.fighter.level >= 13, 2, 1))"
 recharge = "long_rest"
+
+# what multiclassing into this class gives (SRD)
+[multiclass]
+armor = ["light", "medium", "shields"]
+weapons = ["simple", "martial"]

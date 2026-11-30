@@ -81,3 +81,9 @@ name = "Foe Slayer"
 action = "free"
 level = 20
 description = "Once on each of your turns, add your Wisdom modifier to the attack roll or the damage roll of an attack against one of your favored enemies."
+
+# what multiclassing into this class gives (SRD)
+[multiclass]
+armor = ["light", "medium", "shields"]
+weapons = ["simple", "martial"]
+skills = 1

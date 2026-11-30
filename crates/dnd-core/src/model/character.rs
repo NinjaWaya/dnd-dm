@@ -103,7 +103,12 @@ pub struct SpellState {
 /// Ability score increase or feat taken at an ASI level.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Advancement {
+    /// The class level it comes at.
     pub level: u32,
+    /// Which class it belongs to (a multiclassed character gets improvements
+    /// from each). Empty: the first class.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub class: String,
     /// e.g. { str = 2 } or { str = 1, con = 1 }
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub ability_increases: BTreeMap<String, i32>,
