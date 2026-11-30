@@ -287,6 +287,10 @@ pub fn features(ui: &mut egui::Ui, label: &str, list: &mut Vec<Feature>, level_l
                         ui.add(crate::ui::theme::line_edit(&mut f.choose).desired_width(120.0).hint_text("1 (formula)"));
                     });
                     list_edit(ui, "Granted spells (ids; always prepared, unlock as the spell level becomes castable)", &mut f.spells);
+                    ui.horizontal(|ui| {
+                        ui.label(theme::muted("In a fight"));
+                        fight_cost(ui, (label, i, "action"), &mut f.action);
+                    });
                 }
                 if with_attack {
                     let mut has = f.attack.is_some();
@@ -561,6 +565,7 @@ pub fn feat(ui: &mut egui::Ui, f: &mut Feat) {
     row(ui, "", |ui| hidden_box(ui, &mut f.hidden));
     multiline(ui, "Description", &mut f.description, 4);
     list_edit(ui, "Granted spells (ids)", &mut f.spells);
+    row(ui, "In a fight", |ui| fight_cost(ui, "feat_action", &mut f.action));
     section(ui, "Modifiers");
     modifiers(ui, &mut f.modifiers);
 }
@@ -720,4 +725,11 @@ pub fn blank(kind: Kind, id: &str, name: &str) -> Entry {
 #[allow(dead_code)]
 fn _keep(ui: &mut egui::Ui, v: &mut Vec<String>) {
     list_edit(ui, "", v);
+}
+
+/// What using a feature or feat costs in a fight; one that costs an action,
+/// bonus action or reaction is listed on the player's Combat tab.
+fn fight_cost(ui: &mut egui::Ui, salt: impl std::hash::Hash, action: &mut String) {
+    let options: Vec<(String, String)> = [("action", "Action"), ("bonus_action", "Bonus action"), ("reaction", "Reaction"), ("free", "Free (no action needed)"), ("passive", "Always on")].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    id_combo(ui, salt, action, &options, "— no action —");
 }

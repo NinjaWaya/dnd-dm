@@ -9,6 +9,7 @@
 [[feats]]
 id = "style_archery"
 name = "Archery"
+action = "passive"
 tags = ["option", "fighting_style", "fighting_style_ranger"]
 description = "You gain a +2 bonus to attack rolls you make with ranged weapons."
 modifiers = [{ target = "attack.ranged", op = "add", value = "2" }]
@@ -16,6 +17,7 @@ modifiers = [{ target = "attack.ranged", op = "add", value = "2" }]
 [[feats]]
 id = "style_defense"
 name = "Defense"
+action = "passive"
 tags = ["option", "fighting_style", "fighting_style_paladin", "fighting_style_ranger"]
 description = "While you are wearing armor, you gain a +1 bonus to AC."
 modifiers = [{ target = "ac", op = "add", value = "1", condition = "armored" }]
@@ -23,6 +25,7 @@ modifiers = [{ target = "ac", op = "add", value = "1", condition = "armored" }]
 [[feats]]
 id = "style_dueling"
 name = "Dueling"
+action = "passive"
 tags = ["option", "fighting_style", "fighting_style_paladin", "fighting_style_ranger"]
 description = "When you wield a melee weapon in one hand and no other weapons, you gain a +2 bonus to damage rolls with that weapon."
 modifiers = [{ target = "damage.melee", op = "note", note = "+2 with a one-handed weapon and no other weapon (Dueling)" }]
@@ -30,18 +33,21 @@ modifiers = [{ target = "damage.melee", op = "note", note = "+2 with a one-hande
 [[feats]]
 id = "style_great_weapon"
 name = "Great Weapon Fighting"
+action = "passive"
 tags = ["option", "fighting_style", "fighting_style_paladin"]
 description = "When you roll a 1 or 2 on a damage die for an attack with a melee weapon you wield in two hands, you can reroll the die and must use the new roll. The weapon must have the two-handed or versatile property."
 
 [[feats]]
 id = "style_protection"
 name = "Protection"
+action = "reaction"
 tags = ["option", "fighting_style", "fighting_style_paladin"]
 description = "When a creature you can see attacks a target other than you within 5 feet of you, you can use your reaction to impose disadvantage on the attack roll. You must be wielding a shield."
 
 [[feats]]
 id = "style_two_weapon"
 name = "Two-Weapon Fighting"
+action = "passive"
 tags = ["option", "fighting_style", "fighting_style_ranger"]
 description = "When you engage in two-weapon fighting, you can add your ability modifier to the damage of the second attack."
 
@@ -50,48 +56,56 @@ description = "When you engage in two-weapon fighting, you can add your ability 
 [[feats]]
 id = "meta_careful"
 name = "Careful Spell"
+action = "free"
 tags = ["option", "metamagic"]
 description = "When you cast a spell that forces other creatures to make a saving throw, spend 1 sorcery point and choose up to your Charisma modifier (minimum 1) of them: they automatically succeed on the save."
 
 [[feats]]
 id = "meta_distant"
 name = "Distant Spell"
+action = "free"
 tags = ["option", "metamagic"]
 description = "Spend 1 sorcery point to double the range of a spell with a range of 5 feet or more, or make a touch spell's range 30 feet."
 
 [[feats]]
 id = "meta_empowered"
 name = "Empowered Spell"
+action = "free"
 tags = ["option", "metamagic"]
 description = "When you roll damage for a spell, spend 1 sorcery point to reroll up to your Charisma modifier (minimum 1) of the damage dice; you must use the new rolls. Works even if you use another Metamagic option on the spell."
 
 [[feats]]
 id = "meta_extended"
 name = "Extended Spell"
+action = "free"
 tags = ["option", "metamagic"]
 description = "Spend 1 sorcery point to double the duration of a spell with a duration of 1 minute or longer, to a maximum of 24 hours."
 
 [[feats]]
 id = "meta_heightened"
 name = "Heightened Spell"
+action = "free"
 tags = ["option", "metamagic"]
 description = "Spend 3 sorcery points to give one target of a spell disadvantage on its first saving throw against the spell."
 
 [[feats]]
 id = "meta_quickened"
 name = "Quickened Spell"
+action = "free"
 tags = ["option", "metamagic"]
 description = "Spend 2 sorcery points to change a spell's casting time from 1 action to 1 bonus action."
 
 [[feats]]
 id = "meta_subtle"
 name = "Subtle Spell"
+action = "free"
 tags = ["option", "metamagic"]
 description = "Spend 1 sorcery point to cast a spell without any somatic or verbal components."
 
 [[feats]]
 id = "meta_twinned"
 name = "Twinned Spell"
+action = "free"
 tags = ["option", "metamagic"]
 description = "When you cast a spell that targets only one creature and can't target the caster at its current level, spend sorcery points equal to the spell's level (1 for a cantrip) to target a second creature in range with it."
 
@@ -107,6 +121,7 @@ spells = ["find_familiar"]
 [[feats]]
 id = "pact_blade"
 name = "Pact of the Blade"
+action = "action"
 tags = ["option", "pact_boon"]
 description = "Action: create a pact weapon in your empty hand, in any melee form you like. You are proficient with it while you wield it, and it counts as magical. It vanishes if it is more than 5 feet from you for a minute, if you dismiss it or summon another, or if you die. You can also bond a magic weapon over a 1-hour ritual and summon it the same way (not an artifact or sentient weapon)."
 
@@ -121,6 +136,7 @@ description = "Your patron gives you a Book of Shadows. Choose three cantrips fr
 [[feats]]
 id = "inv_agonizing_blast"
 name = "Agonizing Blast"
+action = "passive"
 requires = "spell.eldritch_blast"
 prerequisite = "eldritch blast cantrip"
 tags = ["option", "eldritch_invocation"]
@@ -180,6 +196,7 @@ description = "You can cast hold monster at will — targeting a celestial, fien
 [[feats]]
 id = "inv_devils_sight"
 name = "Devil's Sight"
+action = "passive"
 tags = ["option", "eldritch_invocation"]
 description = "You can see normally in darkness, both magical and nonmagical, to a distance of 120 feet."
 modifiers = [{ target = "darkvision", op = "max", value = "120" }]
@@ -201,6 +218,7 @@ description = "You can cast detect magic at will, without expending a spell slot
 [[feats]]
 id = "inv_eldritch_spear"
 name = "Eldritch Spear"
+action = "passive"
 requires = "spell.eldritch_blast"
 prerequisite = "eldritch blast cantrip"
 tags = ["option", "eldritch_invocation"]
@@ -221,12 +239,14 @@ description = "You can cast false life on yourself at will as a 1st-level spell,
 [[feats]]
 id = "inv_gaze_of_two_minds"
 name = "Gaze of Two Minds"
+action = "action"
 tags = ["option", "eldritch_invocation"]
 description = "Action: touch a willing humanoid and perceive through its senses until the end of your next turn (extendable with your action each turn). While doing so you are blinded and deafened to your own surroundings."
 
 [[feats]]
 id = "inv_lifedrinker"
 name = "Lifedrinker"
+action = "passive"
 requires = "class.warlock.level >= 12 && feat.pact_blade"
 prerequisite = "12th level, Pact of the Blade"
 tags = ["option", "eldritch_invocation"]
@@ -271,6 +291,7 @@ description = "You can cast silent image at will, without expending a spell slot
 [[feats]]
 id = "inv_one_with_shadows"
 name = "One with Shadows"
+action = "action"
 requires = "class.warlock.level >= 5"
 prerequisite = "5th level"
 tags = ["option", "eldritch_invocation"]
@@ -287,6 +308,7 @@ description = "You can cast jump on yourself at will, without expending a spell 
 [[feats]]
 id = "inv_repelling_blast"
 name = "Repelling Blast"
+action = "passive"
 requires = "spell.eldritch_blast"
 prerequisite = "eldritch blast cantrip"
 tags = ["option", "eldritch_invocation"]
@@ -317,6 +339,7 @@ description = "You can cast bane once using a warlock spell slot. You can't do s
 [[feats]]
 id = "inv_thirsting_blade"
 name = "Thirsting Blade"
+action = "passive"
 requires = "class.warlock.level >= 5 && feat.pact_blade"
 prerequisite = "5th level, Pact of the Blade"
 tags = ["option", "eldritch_invocation"]
@@ -361,60 +384,70 @@ description = "You can see the true form of any shapechanger or creature conceal
 [[feats]]
 id = "ancestry_black"
 name = "Black Dragon (acid)"
+action = "passive"
 tags = ["option", "draconic_ancestry"]
 description = "Damage type: acid. Dragonborn breath weapon: 5 by 30 ft. line, Dexterity save. Dragonborn resist acid damage."
 
 [[feats]]
 id = "ancestry_blue"
 name = "Blue Dragon (lightning)"
+action = "passive"
 tags = ["option", "draconic_ancestry"]
 description = "Damage type: lightning. Dragonborn breath weapon: 5 by 30 ft. line, Dexterity save. Dragonborn resist lightning damage."
 
 [[feats]]
 id = "ancestry_brass"
 name = "Brass Dragon (fire)"
+action = "passive"
 tags = ["option", "draconic_ancestry"]
 description = "Damage type: fire. Dragonborn breath weapon: 5 by 30 ft. line, Dexterity save. Dragonborn resist fire damage."
 
 [[feats]]
 id = "ancestry_bronze"
 name = "Bronze Dragon (lightning)"
+action = "passive"
 tags = ["option", "draconic_ancestry"]
 description = "Damage type: lightning. Dragonborn breath weapon: 5 by 30 ft. line, Dexterity save. Dragonborn resist lightning damage."
 
 [[feats]]
 id = "ancestry_copper"
 name = "Copper Dragon (acid)"
+action = "passive"
 tags = ["option", "draconic_ancestry"]
 description = "Damage type: acid. Dragonborn breath weapon: 5 by 30 ft. line, Dexterity save. Dragonborn resist acid damage."
 
 [[feats]]
 id = "ancestry_gold"
 name = "Gold Dragon (fire)"
+action = "passive"
 tags = ["option", "draconic_ancestry"]
 description = "Damage type: fire. Dragonborn breath weapon: 15 ft. cone, Dexterity save. Dragonborn resist fire damage."
 
 [[feats]]
 id = "ancestry_green"
 name = "Green Dragon (poison)"
+action = "passive"
 tags = ["option", "draconic_ancestry"]
 description = "Damage type: poison. Dragonborn breath weapon: 15 ft. cone, Constitution save. Dragonborn resist poison damage."
 
 [[feats]]
 id = "ancestry_red"
 name = "Red Dragon (fire)"
+action = "passive"
 tags = ["option", "draconic_ancestry"]
 description = "Damage type: fire. Dragonborn breath weapon: 15 ft. cone, Dexterity save. Dragonborn resist fire damage."
 
 [[feats]]
 id = "ancestry_silver"
 name = "Silver Dragon (cold)"
+action = "passive"
 tags = ["option", "draconic_ancestry"]
 description = "Damage type: cold. Dragonborn breath weapon: 15 ft. cone, Constitution save. Dragonborn resist cold damage."
 
 [[feats]]
 id = "ancestry_white"
 name = "White Dragon (cold)"
+action = "passive"
 tags = ["option", "draconic_ancestry"]
 description = "Damage type: cold. Dragonborn breath weapon: 15 ft. cone, Constitution save. Dragonborn resist cold damage."
 
@@ -423,36 +456,42 @@ description = "Damage type: cold. Dragonborn breath weapon: 15 ft. cone, Constit
 [[feats]]
 id = "giant_cloud"
 name = "Cloud's Jaunt (Cloud Giant)"
+action = "bonus_action"
 tags = ["option", "giant_ancestry"]
 description = "Bonus action: magically teleport up to 30 feet to an unoccupied space you can see. Uses equal your proficiency bonus per long rest."
 
 [[feats]]
 id = "giant_fire"
 name = "Fire's Burn (Fire Giant)"
+action = "free"
 tags = ["option", "giant_ancestry"]
 description = "When you hit a target with an attack roll and deal damage to it, you can also deal it 1d10 fire damage. Uses equal your proficiency bonus per long rest."
 
 [[feats]]
 id = "giant_frost"
 name = "Frost's Chill (Frost Giant)"
+action = "free"
 tags = ["option", "giant_ancestry"]
 description = "When you hit a target with an attack roll and deal damage to it, you can also deal it 1d6 cold damage and reduce its speed by 10 feet until the start of your next turn. Uses equal your proficiency bonus per long rest."
 
 [[feats]]
 id = "giant_hill"
 name = "Hill's Tumble (Hill Giant)"
+action = "free"
 tags = ["option", "giant_ancestry"]
 description = "When you hit a Large or smaller creature with an attack roll and deal damage to it, you can give it the prone condition. Uses equal your proficiency bonus per long rest."
 
 [[feats]]
 id = "giant_stone"
 name = "Stone's Endurance (Stone Giant)"
+action = "reaction"
 tags = ["option", "giant_ancestry"]
 description = "Reaction when you take damage: roll 1d12, add your Constitution modifier, and reduce the damage by that total. Uses equal your proficiency bonus per long rest."
 
 [[feats]]
 id = "giant_storm"
 name = "Storm's Thunder (Storm Giant)"
+action = "reaction"
 tags = ["option", "giant_ancestry"]
 description = "Reaction when a creature within 60 feet damages you: deal it 1d8 thunder damage. Uses equal your proficiency bonus per long rest."
 
@@ -461,36 +500,42 @@ description = "Reaction when a creature within 60 feet damages you: deal it 1d8 
 [[feats]]
 id = "hunter_colossus_slayer"
 name = "Colossus Slayer"
+action = "passive"
 tags = ["option", "hunter_prey"]
 description = "Once per turn, when you hit a creature with a weapon attack and it is below its hit point maximum, it takes an extra 1d8 damage."
 
 [[feats]]
 id = "hunter_giant_killer"
 name = "Giant Killer"
+action = "reaction"
 tags = ["option", "hunter_prey"]
 description = "When a Large or larger creature within 5 feet of you hits or misses you with an attack, you can use your reaction to attack it immediately after its attack, if you can see it."
 
 [[feats]]
 id = "hunter_horde_breaker"
 name = "Horde Breaker"
+action = "free"
 tags = ["option", "hunter_prey"]
 description = "Once on each of your turns when you make a weapon attack, you can make another attack with the same weapon against a different creature within 5 feet of the original target and within range."
 
 [[feats]]
 id = "hunter_escape_the_horde"
 name = "Escape the Horde"
+action = "passive"
 tags = ["option", "hunter_defense"]
 description = "Opportunity attacks against you are made with disadvantage."
 
 [[feats]]
 id = "hunter_multiattack_defense"
 name = "Multiattack Defense"
+action = "passive"
 tags = ["option", "hunter_defense"]
 description = "When a creature hits you with an attack, you gain +4 AC against all subsequent attacks made by that creature for the rest of the turn."
 
 [[feats]]
 id = "hunter_steel_will"
 name = "Steel Will"
+action = "passive"
 tags = ["option", "hunter_defense"]
 description = "You have advantage on saving throws against being frightened."
 modifiers = [{ target = "save.all", op = "advantage", note = "vs. being frightened" }]
@@ -498,30 +543,35 @@ modifiers = [{ target = "save.all", op = "advantage", note = "vs. being frighten
 [[feats]]
 id = "hunter_volley"
 name = "Volley"
+action = "action"
 tags = ["option", "hunter_multiattack"]
 description = "Action: make a ranged attack against any number of creatures within 10 feet of a point you can see within your weapon's range. You need ammunition for each target and roll separately for each."
 
 [[feats]]
 id = "hunter_whirlwind"
 name = "Whirlwind Attack"
+action = "action"
 tags = ["option", "hunter_multiattack"]
 description = "Action: make a melee attack against any number of creatures within 5 feet of you, with a separate attack roll for each target."
 
 [[feats]]
 id = "hunter_evasion"
 name = "Evasion"
+action = "passive"
 tags = ["option", "hunter_superior"]
 description = "When an effect allows a Dexterity save for half damage, you take none on a success and half on a failure."
 
 [[feats]]
 id = "hunter_stand_against_the_tide"
 name = "Stand Against the Tide"
+action = "reaction"
 tags = ["option", "hunter_superior"]
 description = "When a hostile creature misses you with a melee attack, you can use your reaction to force it to repeat the same attack against another creature (not itself) of your choice."
 
 [[feats]]
 id = "hunter_uncanny_dodge"
 name = "Uncanny Dodge"
+action = "reaction"
 tags = ["option", "hunter_superior"]
 description = "When an attacker you can see hits you with an attack, you can use your reaction to halve the attack's damage against you."
 

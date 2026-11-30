@@ -32,7 +32,7 @@ fn draft(name: &str) -> Character {
 }
 
 fn create(c: &Client, ch: Character, gear: Vec<usize>) -> Result<dnd_core::api::Seat, String> {
-    c.tx.send(Cmd::Create { character: Box::new(ch), gear, add: false, replace: None }).unwrap();
+    c.tx.send(Cmd::Create { character: Box::new(ch), gear, weapons: vec![], add: false, replace: None }).unwrap();
     wait_for(c, "upload answer", |e| match e {
         Evt::Created(s) => Some(Ok(s)),
         Evt::CreateFailed(e) => Some(Err(e)),

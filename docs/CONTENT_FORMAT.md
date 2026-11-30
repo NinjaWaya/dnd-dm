@@ -145,6 +145,16 @@ granted like `spells`, and the server checks them. Players pick in the
 builder, under "Spells from your race and features", even when their class
 casts no spells.
 
+**In a fight.** `action = "action"`, `"bonus_action"`, `"reaction"`,
+`"free"` or `"passive"` on a feature or feat lists it under Actions, Bonus
+actions, Reactions, Free (no action needed) or Always on on the player's
+Combat tab, with its uses when it runs out. `"free"` is for something used
+in a fight without an action (Action Surge, Sneak Attack, Divine Smite);
+`"passive"` for something always at work in a fight (Savage Attacks,
+Evasion, a fighting style). Leave it out for a feature that doesn't matter
+in a fight. The DM can
+set it in the Content editor ("In a fight").
+
 **Expertise.** A feature with `expertise` lets the player pick that many
 skills they are proficient in for double proficiency (the rogue and bard).
 The counts of every such feature add up; the picks are the character's

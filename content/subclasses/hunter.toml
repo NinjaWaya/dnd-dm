@@ -5,6 +5,7 @@ description = "Emulating the Hunter archetype means accepting your place as a bu
 
 [[features]]
 name = "Hunter's Prey"
+action = "passive"
 level = 3
 description = "Choose one hunting technique."
 options = "hunter_prey"
@@ -12,6 +13,7 @@ choose = "1"
 
 [[features]]
 name = "Defensive Tactics"
+action = "passive"
 level = 7
 description = "Choose one defensive technique."
 options = "hunter_defense"

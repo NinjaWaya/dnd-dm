@@ -14,15 +14,18 @@ value = "1"
 
 [[traits]]
 name = "Lucky"
+action = "passive"
 description = "When you roll a 1 on an attack roll, ability check or saving throw, you can reroll the die and must use the new roll."
 
 [[traits]]
 name = "Brave"
+action = "passive"
 description = "You have advantage on saving throws against being frightened."
 modifiers = [{ target = "save.all", op = "advantage", note = "vs. being frightened" }]
 
 [[traits]]
 name = "Halfling Nimbleness"
+action = "passive"
 description = "You can move through the space of any creature that is of a size larger than yours."
 
 [[traits]]

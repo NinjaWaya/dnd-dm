@@ -133,6 +133,13 @@ pub struct Feature {
     /// proficient in.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub expertise: String,
+    /// What using it costs in a fight: `"action"`, `"bonus_action"`,
+    /// `"reaction"`, `"free"` for one used without an action (Action Surge,
+    /// Sneak Attack) or `"passive"` for one always at work in a fight
+    /// (Savage Attacks, Evasion). Such features are listed on the player's
+    /// Combat tab.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub action: String,
 }
 
 /// A pick of spells a feature offers: how many, from which class's list

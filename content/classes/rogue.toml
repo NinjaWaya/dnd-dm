@@ -25,6 +25,7 @@ expertise = "if(class.rogue.level >= 6, 4, 2)"
 
 [[features]]
 name = "Sneak Attack"
+action = "free"
 level = 1
 description = "Once per turn, deal extra damage to one creature you hit with a finesse or ranged weapon if you have advantage on the attack, or if another enemy of the target is within 5 feet of it, isn't incapacitated, and you don't have disadvantage. Extra damage: 1d6 per two rogue levels, rounded up (1d6 at 1st, 2d6 at 3rd … 10d6 at 19th)."
 modifiers = [{ target = "damage.all", op = "note", note = "Sneak Attack +Xd6 (X = half rogue level, rounded up), finesse or ranged, once per turn" }]
@@ -36,16 +37,19 @@ description = "You know thieves' cant, a secret mix of dialect, jargon and code 
 
 [[features]]
 name = "Cunning Action"
+action = "bonus_action"
 level = 2
 description = "Bonus action on each of your turns in combat: Dash, Disengage or Hide."
 
 [[features]]
 name = "Uncanny Dodge"
+action = "reaction"
 level = 5
 description = "Reaction when an attacker you can see hits you with an attack: halve the attack's damage against you."
 
 [[features]]
 name = "Evasion"
+action = "passive"
 level = 7
 description = "When an effect allows a Dexterity save for half damage, you take none on a success and half on a failure."
 
@@ -56,6 +60,7 @@ description = "When you make an ability check that uses your proficiency bonus, 
 
 [[features]]
 name = "Blindsense"
+action = "passive"
 level = 14
 description = "If you are able to hear, you are aware of the location of any hidden or invisible creature within 10 feet of you."
 
@@ -67,11 +72,13 @@ modifiers = [{ target = "proficiency.save.wis", op = "grant" }]
 
 [[features]]
 name = "Elusive"
+action = "passive"
 level = 18
 description = "No attack roll has advantage against you while you aren't incapacitated."
 
 [[features]]
 name = "Stroke of Luck"
+action = "free"
 level = 20
 description = "If your attack misses a target in range, you can turn the miss into a hit. Or, if you fail an ability check, you can treat the d20 roll as a 20."
 uses = "1"

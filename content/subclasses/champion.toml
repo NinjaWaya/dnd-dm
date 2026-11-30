@@ -5,6 +5,7 @@ description = "The archetypal Champion focuses on raw physical power honed to de
 
 [[features]]
 name = "Improved Critical"
+action = "passive"
 level = 3
 description = "Your weapon attacks score a critical hit on a roll of 19 or 20."
 
@@ -22,10 +23,12 @@ choose = "1"
 
 [[features]]
 name = "Superior Critical"
+action = "passive"
 level = 15
 description = "Your weapon attacks score a critical hit on a roll of 18–20."
 
 [[features]]
 name = "Survivor"
+action = "passive"
 level = 18
 description = "At the start of each of your turns, regain 5 + Constitution modifier hit points if you have no more than half your hit points left. Not if you have 0 hit points."

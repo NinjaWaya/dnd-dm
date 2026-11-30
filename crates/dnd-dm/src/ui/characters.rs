@@ -33,6 +33,8 @@ pub struct CharState {
     pub confirm_delete: bool,
     /// Starting-equipment picks on the Build tab, and the character they are for.
     pub gear_choices: Vec<usize>,
+    /// The weapon picked for each "a martial weapon" in that equipment (blank = not picked).
+    pub gear_weapons: Vec<String>,
     pub gear_for: String,
 }
 
@@ -571,6 +573,7 @@ fn build_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, st: &mut Char
             if st.gear_for != ch.id {
                 st.gear_for = ch.id.clone();
                 st.gear_choices.clear();
+                st.gear_weapons.clear();
             }
             st.gear_choices.resize(lines.len(), 0);
             let items = dnd_core::builder::item_names(lib);
@@ -593,10 +596,32 @@ fn build_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, st: &mut Char
                     }
                 });
             }
+            // "a martial weapon" and the like: pick which one
+            let slots = dnd_core::builder::weapon_slots(&lines, &st.gear_choices, &items);
+            st.gear_weapons.resize(slots.len(), String::new());
+            for (p, slot) in st.gear_weapons.iter_mut().zip(&slots) {
+                if !p.is_empty() && !lib.items.get(p.as_str()).map(|i| slot.fits(i)).unwrap_or(false) {
+                    p.clear();
+                }
+            }
+            for (i, slot) in slots.iter().enumerate() {
+                let opts: Vec<(String, String)> = dnd_core::builder::weapon_options(lib, slot).iter().map(|o| (o.id.clone(), o.name.clone())).collect();
+                ui.horizontal_wrapped(|ui| {
+                    ui.add_space(12.0);
+                    ui.label(egui::RichText::new(format!("Weapon for \"{}\"", slot.text)).weak());
+                    checked_combo(ui, ("gear_weapon", i), &mut st.gear_weapons[i], &opts, &format!("— {} —", slot.describe()), lib, Kind::Item, |_| None);
+                });
+            }
+            let unpicked = st.gear_weapons.iter().filter(|w| w.is_empty()).count();
             ui.horizontal_wrapped(|ui| {
                 if ui.button("➕ Add starting equipment to inventory").clicked() {
-                    let (inv, money) = dnd_core::builder::starting_gear(&lines, &st.gear_choices, &items);
+                    let (mut inv, money) = dnd_core::builder::starting_gear(&lines, &st.gear_choices, &items);
+                    // the weapons picked for "a martial weapon"; any not picked stay as words
+                    let _ = dnd_core::builder::swap_in_weapons(lib, &mut inv, &slots, &st.gear_weapons);
+                    // ready to use: weapons equipped, armor and shield on unless already wearing some
+                    let from = ch.inventory.len();
                     ch.inventory.extend(inv);
+                    dnd_core::builder::equip_starting_gear(lib, &mut ch.inventory, from);
                     ch.currency.cp += money.cp;
                     ch.currency.sp += money.sp;
                     ch.currency.ep += money.ep;
@@ -605,6 +630,9 @@ fn build_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, st: &mut Char
                 }
                 if !ch.inventory.is_empty() {
                     ui.label(egui::RichText::new(format!("adds to the {} item(s) already in the inventory", ch.inventory.len())).weak());
+                }
+                if unpicked > 0 {
+                    ui.label(egui::RichText::new(format!("{unpicked} weapon(s) not picked: added as words")).color(crate::ui::theme::ORANGE));
                 }
             });
         }
@@ -1187,7 +1215,7 @@ fn notes_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library) {
         ui.horizontal(|ui| {
             ui.label(label);
             dnd_mapview::help::term(ui, key);
-            for t in tables.iter().filter(|t| t.fills == key) {
+            for t in tables.iter().filter(|t| t.fills == key && !dnd_core::builder::kept_apart(&t.fills)) {
                 ui.menu_button(format!("{} ideas...", t.name), |ui| {
                     ui.set_max_width(420.0);
                     // one idea per list: another replaces it; type your own in the box below
@@ -1203,6 +1231,34 @@ fn notes_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library) {
         });
         if let Some(v) = dnd_core::builder::suggestion_field(ch, key) {
             ui.add(egui::TextEdit::multiline(v).desired_rows(rows).desired_width(f32::INFINITY));
+        }
+    }
+    // picks from the background's own lists (a criminal's specialty), kept apart from the backstory
+    let apart: Vec<&SuggestionTable> = tables.iter().filter(|t| dnd_core::builder::kept_apart(&t.fills)).collect();
+    if !apart.is_empty() {
+        ui.label("Background details");
+        for t in apart {
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new(&t.name).weak());
+                ui.menu_button("ideas...", |ui| {
+                    ui.set_max_width(420.0);
+                    for o in &t.options {
+                        let on = ch.background_picks.get(&t.name) == Some(o);
+                        if ui.selectable_label(on, o).clicked() {
+                            ch.background_picks.insert(t.name.clone(), o.clone());
+                            ui.close_menu();
+                        }
+                    }
+                });
+                let mut v = ch.background_picks.get(&t.name).cloned().unwrap_or_default();
+                if ui.add(crate::ui::theme::line_edit(&mut v).desired_width(f32::INFINITY)).changed() {
+                    if v.trim().is_empty() {
+                        ch.background_picks.remove(&t.name);
+                    } else {
+                        ch.background_picks.insert(t.name.clone(), v);
+                    }
+                }
+            });
         }
     }
     ui.label("Notes (player can see)");

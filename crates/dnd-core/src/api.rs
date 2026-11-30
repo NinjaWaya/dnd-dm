@@ -181,6 +181,10 @@ pub struct CreateReq {
     /// Which option of each starting-equipment line to take (0 = first).
     #[serde(default)]
     pub gear: Vec<usize>,
+    /// The weapon picked for each "a martial weapon" in that equipment, in
+    /// order (blank = not picked). Older apps send none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub weapons: Vec<String>,
     /// Keep the player's other characters: add this one as a new character
     /// (or, with `replace`, update that one). Without it the upload replaces
     /// the character this device made, as older apps expect.
@@ -391,12 +395,9 @@ impl Character {
         if let Some(v) = p.uses {
             self.uses = v;
         }
-        if let Some(v) = p.conditions {
-            self.conditions = v;
-        }
-        if let Some(v) = p.exhaustion {
-            self.exhaustion = v;
-        }
+        // conditions and exhaustion are the DM's to set (and the server's,
+        // e.g. concentrating): what a player's app sends for them is ignored
+        let _ = (p.conditions, p.exhaustion);
         if let Some(v) = p.inspiration {
             self.inspiration = v;
         }
@@ -451,6 +452,21 @@ impl Character {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn conditions_stay_with_the_dm() {
+        let mut c = Character::new("a", "A");
+        c.conditions = vec!["poisoned".into()];
+        c.exhaustion = 1;
+        let mut view = c.player_view();
+        view.conditions = vec!["invisible".into()];
+        view.exhaustion = 0;
+        view.hp.current = 4;
+        c.apply_player_patch(PlayerPatch::diff(&c.player_view(), &view));
+        assert_eq!(c.hp.current, 4, "the rest of the patch still applies");
+        assert_eq!(c.conditions, vec!["poisoned".to_string()]);
+        assert_eq!(c.exhaustion, 1);
+    }
 
     #[test]
     fn patch_keeps_hidden_items_and_dm_notes() {

@@ -350,7 +350,8 @@ fn stats_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
         let w = ((ui.available_width() - ui.spacing().item_spacing.x * (n - 1.0)) / n).floor().max(60.0);
         ui.horizontal(|ui| {
             for (k, m, v) in row {
-                if tile(ui, w, dnd_core::sheet::ability_name(k), &bonus(*m), &v.to_string()).clicked() {
+                // short names, as on the saving throws (the ⓘ explains each)
+                if tile(ui, w, &k.to_uppercase(), &bonus(*m), &v.to_string()).clicked() {
                     app.roll(&format!("1d20 {}", signed(*m)), &format!("{} check", dnd_core::sheet::ability_name(k)));
                 }
             }
@@ -605,6 +606,23 @@ fn apply_damage(ch: &mut Character, amt: i32) {
 
 // ------------------------------------------------------------------ Combat
 
+/// A feature's uses as dots, filled while left: tap one to spend up to it,
+/// tap a spent one to get it back.
+fn uses_dots(ui: &mut egui::Ui, ch: &mut dnd_core::Character, name: &str, max: u32) {
+    let used = ch.uses.get(name).copied().unwrap_or(0).min(max);
+    for k in 0..max {
+        let spent = k < used;
+        if ui.add(egui::Button::new(egui::RichText::new(if spent { "○" } else { "⏺" }).size(22.0).color(if spent { theme::MUTED } else { theme::ORANGE })).frame(false)).clicked() {
+            let now = if spent { k } else { k + 1 };
+            if now == 0 {
+                ch.uses.remove(name);
+            } else {
+                ch.uses.insert(name.to_string(), now);
+            }
+        }
+    }
+}
+
 fn combat_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
     let s = sheet(app);
     section(ui, "Attacks");
@@ -658,25 +676,46 @@ fn combat_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
         });
     }
 
-    // ---- features that run out
-    let limited: Vec<(String, u32, String)> = s.features.iter().filter_map(|f| f.uses.filter(|u| *u > 0).map(|u| (f.name.clone(), u as u32, f.recharge.replace('_', " ")))).collect();
+    // ---- features that take an action, a bonus action or a reaction
+    for (kind, title) in [("action", "Actions"), ("bonus_action", "Bonus actions"), ("reaction", "Reactions"), ("free", "Free (no action needed)"), ("passive", "Always on")] {
+        let list: Vec<&dnd_core::sheet::FeatureLine> = s.features.iter().filter(|f| f.action == kind).collect();
+        if list.is_empty() {
+            continue;
+        }
+        section(ui, title);
+        for f in list {
+            theme::card().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(egui::RichText::new(&f.name).strong().size(16.0));
+                    dnd_mapview::help::text(ui, &f.description);
+                    ui.label(theme::muted(format!("from {}", f.source)).small());
+                });
+                let summary = dnd_core::describe::short(&f.description);
+                if !summary.is_empty() {
+                    ui.add(egui::Label::new(theme::muted(summary).small()).wrap());
+                }
+                // a feature that runs out: its uses, tap to spend or get one back
+                if let (Some(max), Some(ch)) = (f.uses.filter(|u| *u > 0), app.character.as_mut()) {
+                    ui.horizontal_wrapped(|ui| {
+                        uses_dots(ui, ch, &f.name, max as u32);
+                        if !f.recharge.is_empty() {
+                            ui.label(theme::muted(format!("back after a {}", f.recharge.replace('_', " "))).small());
+                        }
+                    });
+                }
+            });
+        }
+    }
+
+    // ---- other features that run out (the ones above show their uses there)
+    let limited: Vec<(String, u32, String)> = s.features.iter().filter(|f| f.action.is_empty()).filter_map(|f| f.uses.filter(|u| *u > 0).map(|u| (f.name.clone(), u as u32, f.recharge.replace('_', " ")))).collect();
     if !limited.is_empty() {
         section(ui, "Limited uses");
         if let Some(ch) = app.character.as_mut() {
             for (name, max, recharge) in &limited {
                 ui.horizontal(|ui| {
-                    let used = ch.uses.get(name).copied().unwrap_or(0).min(*max);
-                    for k in 0..*max {
-                        let spent = k < used;
-                        if ui.add(egui::Button::new(egui::RichText::new(if spent { "○" } else { "⏺" }).size(22.0).color(if spent { theme::MUTED } else { theme::ORANGE })).frame(false)).clicked() {
-                            let now = if spent { k } else { k + 1 };
-                            if now == 0 {
-                                ch.uses.remove(name);
-                            } else {
-                                ch.uses.insert(name.clone(), now);
-                            }
-                        }
-                    }
+                    uses_dots(ui, ch, name, *max);
                     ui.label(name);
                     if !recharge.is_empty() {
                         ui.label(theme::muted(format!("back after a {recharge}")).small());
@@ -686,49 +725,23 @@ fn combat_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
         }
     }
 
-    section(ui, "Conditions");
-    let known = [
-        "blinded", "charmed", "deafened", "frightened", "grappled", "incapacitated", "invisible", "paralyzed", "petrified", "poisoned", "prone", "restrained", "stunned",
-        "unconscious", "concentrating",
-    ];
-    if let Some(ch) = app.character.as_mut() {
-        // two even columns, each a chip with its (i) beside it
-        let gap = ui.spacing().item_spacing.x;
-        let col = ((ui.available_width() - gap) / 2.0).floor();
-        for pair in known.chunks(2) {
-            ui.horizontal(|ui| {
-                for c in pair {
-                    ui.allocate_ui_with_layout(egui::vec2(col, theme::H_CTRL), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        ui.set_width(col);
-                        let mut on = ch.conditions.iter().any(|x| x == c);
-                        let text = egui::RichText::new(*c).color(if on { egui::Color32::WHITE } else { theme::TEXT });
-                        let b = egui::Button::new(text);
-                        let b = if on { b.fill(theme::SELECT).stroke(egui::Stroke::NONE) } else { b };
-                        if ui.add_sized([col - 34.0, theme::H_CTRL], b).clicked() {
-                            on = !on;
-                            if on {
-                                ch.conditions.push(c.to_string());
-                            } else {
-                                ch.conditions.retain(|x| x != c);
-                            }
-                        }
-                        dnd_mapview::help::term(ui, c);
-                    });
+    // conditions are the DM's to set: shown here only when the DM has put one on
+    if let Some(ch) = app.character.as_ref().filter(|c| c.conditions.iter().any(|x| !x.trim().is_empty()) || c.exhaustion > 0) {
+        section(ui, "Conditions");
+        theme::card().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_wrapped(|ui| {
+                for c in ch.conditions.iter().filter(|x| !x.trim().is_empty()) {
+                    ui.label(egui::RichText::new(c).color(egui::Color32::WHITE).background_color(theme::SELECT));
+                    dnd_mapview::help::term(ui, c);
+                    ui.add_space(6.0);
+                }
+                if ch.exhaustion > 0 {
+                    ui.label(egui::RichText::new(format!("exhaustion {}", ch.exhaustion)).color(egui::Color32::WHITE).background_color(theme::SELECT));
+                    dnd_mapview::help::term(ui, "exhaustion");
                 }
             });
-        }
-        ui.horizontal(|ui| {
-            ui.label("Exhaustion");
-            dnd_mapview::help::term(ui, "exhaustion");
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add(egui::Button::new("+").min_size(egui::vec2(theme::H_CTRL, theme::H_CTRL))).clicked() {
-                    ch.exhaustion = (ch.exhaustion + 1).min(6);
-                }
-                ui.label(egui::RichText::new(ch.exhaustion.to_string()).strong().size(17.0));
-                if ui.add(egui::Button::new("−").min_size(egui::vec2(theme::H_CTRL, theme::H_CTRL))).clicked() {
-                    ch.exhaustion = ch.exhaustion.saturating_sub(1);
-                }
-            });
+            ui.label(theme::muted("Set by your DM.").small());
         });
     }
 
@@ -872,6 +885,13 @@ fn notes_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
     for (l, v) in [("Appearance", &mut ch.appearance), ("Personality", &mut ch.personality), ("Ideals", &mut ch.ideals), ("Bonds", &mut ch.bonds), ("Flaws", &mut ch.flaws)] {
         ui.label(theme::muted(l));
         ui.add(egui::TextEdit::multiline(v).desired_rows(2).desired_width(f32::INFINITY));
+    }
+    // picks from the background's own lists (a criminal's specialty), kept apart from the backstory
+    for (name, v) in ch.background_picks.iter().filter(|(_, v)| !v.trim().is_empty()) {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(theme::muted(name));
+            ui.label(egui::RichText::new(v).strong());
+        });
     }
     ui.label(theme::muted("Backstory"));
     ui.add(egui::TextEdit::multiline(&mut ch.backstory).desired_rows(5).desired_width(f32::INFINITY));

@@ -25,6 +25,7 @@ choose = "1"
 
 [[features]]
 name = "Second Wind"
+action = "bonus_action"
 level = 1
 description = "Bonus action: regain hit points equal to 1d10 + your fighter level."
 uses = "1"
@@ -32,6 +33,7 @@ recharge = "short_rest"
 
 [[features]]
 name = "Action Surge"
+action = "free"
 level = 2
 description = "On your turn, take one additional action. Twice before a rest from 17th level, but only once on the same turn."
 uses = "if(class.fighter.level >= 17, 2, 1)"
@@ -39,11 +41,13 @@ recharge = "short_rest"
 
 [[features]]
 name = "Extra Attack"
+action = "free"
 level = 5
 description = "You can attack twice, instead of once, whenever you take the Attack action on your turn. Three times from 11th level, four times from 20th."
 
 [[features]]
 name = "Indomitable"
+action = "free"
 level = 9
 description = "Reroll a saving throw that you fail; you must use the new roll. Twice between long rests from 13th level, three times from 17th."
 uses = "if(class.fighter.level >= 17, 3, if(class.fighter.level >= 13, 2, 1))"

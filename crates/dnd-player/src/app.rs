@@ -192,7 +192,9 @@ const SEND_PAUSE: Duration = Duration::from_secs(3);
 
 /// A draft as it is uploaded: the character without the builder's own
 /// notes, and the starting-equipment choices.
-pub type Upload = (Character, Vec<usize>);
+/// A draft as the server gets it: the character, its starting-equipment
+/// choice per line, and the weapon picked for each "a martial weapon".
+pub type Upload = (Character, Vec<usize>, Vec<String>);
 
 /// A character being built that is not the one open in the builder.
 pub struct Parked {
@@ -854,8 +856,9 @@ impl PlayerApp {
     fn form_of(draft: &Character) -> Upload {
         let mut character = draft.clone();
         let gear = crate::ui::create::gear_choices(&character);
+        let weapons = crate::ui::create::gear_weapons(&character);
         character.custom.clear();
-        (character, gear)
+        (character, gear, weapons)
     }
 
     /// The draft as the server gets it.
@@ -870,7 +873,7 @@ impl PlayerApp {
         let rolled: Vec<i32> = seat.map(|s| s.rolled.clone()).unwrap_or_default();
         let mut campaign = dnd_core::Campaign::default();
         campaign.settings.allow_rule_breaks = seat.map(|s| s.allow_rule_breaks).unwrap_or(false);
-        let cx = dnd_core::builder::UploadContext { start_level: self.start_level(), rolled: &rolled, gear: &form.1, replacing: None };
+        let cx = dnd_core::builder::UploadContext { start_level: self.start_level(), rolled: &rolled, gear: &form.1, weapons: &form.2, replacing: None };
         let player = self.config.player_name.trim();
         dnd_core::builder::prepare_player_character(lib, &campaign, if player.is_empty() { "player" } else { player }, &form.0, &cx)
     }
@@ -972,8 +975,8 @@ impl PlayerApp {
     fn send_form(&mut self, form: Upload, replace: Option<String>) {
         self.save_draft();
         self.draft_sending = Some(form.clone());
-        let (character, gear) = form;
-        let _ = self.client.tx.send(Cmd::Create { character: Box::new(character), gear, add: true, replace });
+        let (character, gear, weapons) = form;
+        let _ = self.client.tx.send(Cmd::Create { character: Box::new(character), gear, weapons, add: true, replace });
     }
 
     /// Send the draft now, from a button: "Replace my character" of a

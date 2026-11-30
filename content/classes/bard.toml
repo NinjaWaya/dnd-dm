@@ -31,6 +31,7 @@ description = "Charisma is your spellcasting ability. You know a fixed number of
 
 [[features]]
 name = "Bardic Inspiration"
+action = "bonus_action"
 level = 1
 description = "Bonus action: give one creature other than you within 60 feet that can hear you an inspiration die (d6). Within 10 minutes it can add the die to one ability check, attack roll or saving throw after seeing the d20. The die becomes a d8 at 5th level, d10 at 10th and d12 at 15th. Uses equal your Charisma modifier (minimum 1); from 5th level they come back on a short rest too (Font of Inspiration)."
 uses = "max(1, cha_mod)"
@@ -60,6 +61,7 @@ description = "You regain all expended uses of Bardic Inspiration when you finis
 
 [[features]]
 name = "Countercharm"
+action = "action"
 level = 6
 description = "Action: start a performance that lasts until the end of your next turn. You and friendly creatures within 30 feet who can hear you have advantage on saving throws against being frightened or charmed."
 

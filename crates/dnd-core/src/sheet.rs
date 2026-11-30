@@ -95,6 +95,9 @@ pub struct FeatureLine {
     /// Spells this feature grants outright.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub spells: Vec<String>,
+    /// What using it costs in a fight: "action", "bonus_action", "reaction", "free" or "passive" (empty: not a combat feature).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub action: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -315,7 +318,7 @@ impl<'a> Engine<'a> {
                     let name = format!("{}: {}", f.name, feat.name);
                     self.push_mods(&feat.modifiers, &name);
                     self.grant_spells(&feat.spells);
-                    self.features.push((source.to_string(), Feature { name, level: f.level, description: feat.description.clone(), ..Default::default() }));
+                    self.features.push((source.to_string(), Feature { name, level: f.level, description: feat.description.clone(), action: feat.action.clone(), ..Default::default() }));
                 }
                 _ => self.sheet.warnings.push(format!("{}: '{id}' is not one of its options", f.name)),
             }
@@ -372,7 +375,7 @@ impl<'a> Engine<'a> {
                     self.grant_spells(&feat.spells);
                     self.features.push((
                         "Feat".into(),
-                        Feature { name: feat.name.clone(), level: 1, description: feat.description.clone(), ..Default::default() },
+                        Feature { name: feat.name.clone(), level: 1, description: feat.description.clone(), action: feat.action.clone(), ..Default::default() },
                     ));
                 }
                 None => self.sheet.warnings.push(format!("unknown feat '{feat_id}'")),
@@ -857,6 +860,7 @@ impl<'a> Engine<'a> {
                 chosen,
                 spell_choice: f.spell_choice.clone(),
                 spells: f.spells.clone(),
+                action: f.action.clone(),
             });
         }
 

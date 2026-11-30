@@ -15,12 +15,14 @@ value = "1"
 
 [[traits]]
 name = "Adrenaline Rush"
+action = "bonus_action"
 description = "Bonus action: take the Dash action and gain temporary hit points equal to your proficiency bonus. Uses equal your proficiency bonus, regained on a short or long rest."
 uses = "pb"
 recharge = "short_rest"
 
 [[traits]]
 name = "Relentless Endurance"
+action = "free"
 description = "When you are reduced to 0 hit points but not killed outright, you can drop to 1 hit point instead."
 uses = "1"
 recharge = "long_rest"

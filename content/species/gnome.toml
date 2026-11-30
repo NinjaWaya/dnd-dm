@@ -16,6 +16,7 @@ value = "1"
 
 [[traits]]
 name = "Gnome Cunning"
+action = "passive"
 description = "Advantage on all Intelligence, Wisdom and Charisma saving throws against magic."
 modifiers = [
   { target = "save.int", op = "advantage", note = "vs. magic" },

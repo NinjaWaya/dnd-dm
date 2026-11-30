@@ -20,10 +20,12 @@ modifiers = [{ target = "proficiency.skill.intimidation", op = "grant" }]
 
 [[traits]]
 name = "Relentless Endurance"
+action = "free"
 description = "When you are reduced to 0 hit points but not killed outright, you can drop to 1 hit point instead."
 uses = "1"
 recharge = "long_rest"
 
 [[traits]]
 name = "Savage Attacks"
+action = "passive"
 description = "When you score a critical hit with a melee weapon attack, roll one of the weapon's damage dice one additional time and add it to the extra damage of the critical hit."

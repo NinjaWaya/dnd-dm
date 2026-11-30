@@ -15,6 +15,7 @@ value = "1"
 
 [[traits]]
 name = "Hellish Resistance"
+action = "passive"
 description = "You have resistance to fire damage."
 
 [[traits]]
