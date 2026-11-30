@@ -114,6 +114,8 @@ attack = { to_hit = 4, reach = "reach 5 ft.", damage = "1d6 + 2", damage_type = 
 options = "fighting_style"      # a choice: pick from the feats tagged with this word
 choose = "1"                    # how many picks (formula), e.g. "if(class.warlock.level >= 5, 3, 2)"
 spells = ["bless", "cure_wounds"]   # granted spells: always prepared, never counted
+spell_choice = { count = 1, list = "wizard", level = 0 }   # spells the player picks, granted the same way
+expertise = "if(class.rogue.level >= 6, 4, 2)"   # skills to pick for expertise (formula)
 ```
 
 **Choices.** A feature with `options` lets the character pick that many
@@ -134,6 +136,20 @@ once the character can cast spells of its level (domain spells at cleric
 1/3/5/7/9, oath spells at paladin 3/5/9/13/17), so list them all at once.
 Species traits take a `level` (character level), so racial magic can arrive
 later: the tiefling gets hellish rebuke at 3rd and darkness at 5th.
+
+**Spell picks.** A feature with `spell_choice` lets the player pick `count`
+spells of that `level` (0 = cantrip) from one class's `list` (leave it out
+for any list): the high elf's wizard cantrip, the Land druid's bonus
+cantrip. The picks are stored in `choices` under the feature's name, are
+granted like `spells`, and the server checks them. Players pick in the
+builder, under "Spells from your race and features", even when their class
+casts no spells.
+
+**Expertise.** A feature with `expertise` lets the player pick that many
+skills they are proficient in for double proficiency (the rogue and bard).
+The counts of every such feature add up; the picks are the character's
+`expertise`. Players pick in the builder; the server and the DM's rules
+check refuse a skill they aren't proficient in, or too many.
 
 ## Species
 

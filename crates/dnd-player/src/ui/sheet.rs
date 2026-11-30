@@ -115,7 +115,7 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
     // ---- bottom bar: at most six places, the rest behind "More"
     egui::TopBottomPanel::bottom("tabs").frame(egui::Frame::new().fill(theme::BG).inner_margin(egui::Margin { left: 4, right: 4, top: 4, bottom: 4 + inset_bottom as i8 })).show(ctx, |ui| {
         let caster = app.sheet.as_ref().map(|s| !s.spellcasting.is_empty()).unwrap_or(true);
-        let mut nav: Vec<(Tab, &str, &str)> = vec![(Tab::Stats, Tab::Stats.icon(), "Character\nSheet"), (Tab::Combat, Tab::Combat.icon(), "Combat")];
+        let mut nav: Vec<(Tab, &str, &str)> = vec![(Tab::Stats, Tab::Stats.icon(), Tab::Stats.label()), (Tab::Combat, Tab::Combat.icon(), "Combat")];
         if caster {
             nav.push((Tab::Spells, Tab::Spells.icon(), "Spells"));
         }

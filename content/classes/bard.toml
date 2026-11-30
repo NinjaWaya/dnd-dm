@@ -50,7 +50,8 @@ description = "If you or friendly creatures who hear your performance regain hit
 [[features]]
 name = "Expertise"
 level = 3
-description = "Choose two of your skill proficiencies: your proficiency bonus is doubled for checks with them. Choose two more at 10th level. Tick them on the Build tab."
+description = "Choose two of your skill proficiencies: your proficiency bonus is doubled for checks with them. Choose two more at 10th level."
+expertise = "if(class.bard.level >= 10, 4, 2)"
 
 [[features]]
 name = "Font of Inspiration"

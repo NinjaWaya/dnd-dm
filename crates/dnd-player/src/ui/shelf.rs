@@ -34,7 +34,7 @@ pub fn show(app: &mut PlayerApp, ui: &mut egui::Ui, heading: &str) -> bool {
             };
             ui.add(egui::Label::new(egui::RichText::new(line).color(colour)).wrap());
             ui.horizontal_wrapped(|ui| {
-                if ui.add_enabled(row.problem.is_none(), egui::Button::new("Sheet")).clicked() {
+                if ui.add_enabled(row.problem.is_none(), egui::Button::new("Character Sheet")).clicked() {
                     app.delete_armed = None;
                     app.view_local(&row.key);
                 }
@@ -92,7 +92,7 @@ pub fn page(app: &mut PlayerApp, ctx: &egui::Context) {
                     ui.label(egui::RichText::new(&name).strong().size(18.0));
                     let game = if app.config.campaign.is_empty() { "The character the DM has for you".to_string() } else { format!("In {}", app.config.campaign) };
                     ui.add(egui::Label::new(theme::muted(game)).wrap());
-                    if ui.button("Sheet").clicked() {
+                    if ui.button("Character Sheet").clicked() {
                         app.open_dm_character();
                     }
                 });

@@ -7,6 +7,7 @@ description = "Mystics and sages who safeguard ancient knowledge and rites, draw
 name = "Bonus Cantrip"
 level = 2
 description = "You learn one additional druid cantrip of your choice."
+spell_choice = { count = 1, list = "druid", level = 0 }
 
 [[features]]
 name = "Natural Recovery"
