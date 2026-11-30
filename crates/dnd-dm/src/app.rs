@@ -132,6 +132,7 @@ impl DmApp {
                 "spells" => Tab::Spells,
                 "modifiers" => Tab::Modifiers,
                 "notes" => Tab::Notes,
+                "player_notes" => Tab::PlayerNotes,
                 _ => Tab::Build,
             };
         }

@@ -1764,6 +1764,10 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
 
     // ------------------------------------------------------------ story (Background tab)
     let ui = sect(page, &mut hidden, tab == CreateTab::Background);
+    theme::section(ui, "Picture (optional)");
+    ui.label(theme::muted("Kept on this phone with the character, and shown on its Persona page.").small());
+    let who = crate::portrait::Owner::Draft(app.draft_key.clone());
+    super::portrait_card(app, ui, &who, true);
     theme::section(ui, "About (optional)");
     ui.horizontal(|ui| {
         ui.label(theme::muted("Alignment"));

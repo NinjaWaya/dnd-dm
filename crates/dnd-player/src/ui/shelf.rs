@@ -59,6 +59,11 @@ pub fn show(app: &mut PlayerApp, ui: &mut egui::Ui, heading: &str) -> bool {
                     app.delete_armed = None;
                     app.edit_draft(&row.key);
                 }
+                // print it: the sheet, the sheet with a cheat sheet, or a stat block
+                if ui.add_enabled(live || row.problem.is_none(), egui::Button::new("Export")).clicked() {
+                    app.delete_armed = None;
+                    app.ui_state.export_pick = Some((crate::app::ExportWhat::Local(row.key.clone()), row.name.clone()));
+                }
                 if !with_dm {
                     match (&row.game, &joined) {
                         (None, Some(g)) => {
@@ -135,14 +140,19 @@ pub fn page(app: &mut PlayerApp, ctx: &egui::Context) {
                             line.push_str(" · playing now");
                         }
                         ui.add(egui::Label::new(theme::muted(line)).wrap());
-                        if ui.button("Character Sheet").clicked() {
-                            app.stay_home = false;
-                            if playing.as_deref() != Some(c.id.as_str()) && app.can_choose() {
-                                // play this one: the DM's server is told, then its sheet opens
-                                let _ = app.client.tx.send(crate::client::Cmd::Claim(c.id.clone()));
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.button("Character Sheet").clicked() {
+                                app.stay_home = false;
+                                if playing.as_deref() != Some(c.id.as_str()) && app.can_choose() {
+                                    // play this one: the DM's server is told, then its sheet opens
+                                    let _ = app.client.tx.send(crate::client::Cmd::Claim(c.id.clone()));
+                                }
+                                app.open_character(&c.id);
                             }
-                            app.open_character(&c.id);
-                        }
+                            if ui.button("Export").clicked() {
+                                app.ui_state.export_pick = Some((crate::app::ExportWhat::Dm(c.id.clone()), c.name.clone()));
+                            }
+                        });
                     });
                 }
             } else if let Some(name) = app.dm_character() {
@@ -153,9 +163,14 @@ pub fn page(app: &mut PlayerApp, ctx: &egui::Context) {
                     ui.label(egui::RichText::new(&name).strong().size(18.0));
                     let game = if app.config.campaign.is_empty() { "The character the DM has for you".to_string() } else { format!("In {}", app.config.campaign) };
                     ui.add(egui::Label::new(theme::muted(game)).wrap());
-                    if ui.button("Character Sheet").clicked() {
-                        app.open_dm_character();
-                    }
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.button("Character Sheet").clicked() {
+                            app.open_dm_character();
+                        }
+                        if ui.button("Export").clicked() {
+                            app.ui_state.export_pick = Some((crate::app::ExportWhat::Dm(app.config.character_id.clone()), name.clone()));
+                        }
+                    });
                 });
             }
 
@@ -207,5 +222,42 @@ pub fn homebrew(app: &mut PlayerApp, ui: &mut egui::Ui) {
     }
     if !app.homebrew_files.is_empty() {
         ui.label(theme::muted("A DM's server only takes a character that uses homebrew if the DM has the same homebrew.").small());
+    }
+}
+
+/// The Export pop-up of a character: print (or save as PDF) its sheet, its
+/// sheet with a cheat sheet of every feature and spell in full, or a stat
+/// block like the SRD's monsters. Drawn over whatever screen is open.
+pub fn export_popup(app: &mut PlayerApp, ctx: &egui::Context) {
+    let Some((what, name)) = app.ui_state.export_pick.clone() else { return };
+    let mut pick: Option<crate::app::ExportKind> = None;
+    let mut close = false;
+    let r = egui::Modal::new(egui::Id::new("export_popup")).show(ctx, |ui| {
+        ui.set_width((ctx.screen_rect().width() - 48.0).clamp(240.0, 380.0));
+        ui.label(egui::RichText::new(format!("Export {name}")).strong().size(18.0));
+        ui.label(theme::muted("Pick what to print. You can also save it as a PDF from the print screen.").small());
+        ui.add_space(8.0);
+        let wide = ui.available_width();
+        let choices = [
+            (crate::app::ExportKind::Sheet, "Sheet", "The character sheet."),
+            (crate::app::ExportKind::CheatSheet, "Sheet with cheat sheet", "The sheet, then every feature and spell with its full description."),
+            (crate::app::ExportKind::StatBlock, "Stat block", "All of it as a stat block, like the monsters of the SRD."),
+        ];
+        for (kind, title, what_it_is) in choices {
+            if ui.add(theme::primary(title).min_size(egui::vec2(wide, 46.0))).clicked() {
+                pick = Some(kind);
+            }
+            ui.label(theme::muted(what_it_is).small());
+            ui.add_space(6.0);
+        }
+        if ui.add(egui::Button::new("Cancel").min_size(egui::vec2(wide, 40.0))).clicked() {
+            close = true;
+        }
+    });
+    if let Some(kind) = pick {
+        app.ui_state.export_pick = None;
+        app.export_character(&what, kind);
+    } else if close || r.should_close() {
+        app.ui_state.export_pick = None;
     }
 }

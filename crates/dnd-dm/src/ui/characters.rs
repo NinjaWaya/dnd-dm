@@ -16,6 +16,7 @@ pub enum Tab {
     Spells,
     Modifiers,
     Notes,
+    PlayerNotes,
 }
 
 #[derive(Default)]
@@ -105,6 +106,7 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                 (Tab::Spells, "Spells"),
                 (Tab::Modifiers, "Modifiers"),
                 (Tab::Notes, "Notes & State"),
+                (Tab::PlayerNotes, "Player's notes"),
             ] {
                 crate::ui::theme::choice(ui, &mut app.characters.tab, t, l);
             }
@@ -182,6 +184,7 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
             Tab::Spells => spells_tab(ui, ch, lib, &mut app.characters),
             Tab::Modifiers => modifiers_tab(ui, ch),
             Tab::Notes => notes_tab(ui, ch, lib),
+            Tab::PlayerNotes => player_notes_tab(ui, ch),
         });
         if *ch != before {
             w.revision += 1;
@@ -1270,8 +1273,32 @@ fn notes_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library) {
             });
         }
     }
-    ui.label("Notes (player can see)");
-    ui.add(egui::TextEdit::multiline(&mut ch.notes).desired_rows(6).desired_width(f32::INFINITY));
     ui.label(egui::RichText::new("DM notes (never sent to the player app)").color(crate::ui::theme::ORANGE));
     ui.add(egui::TextEdit::multiline(&mut ch.dm_notes).desired_rows(4).desired_width(f32::INFINITY));
+}
+
+/// The campaign notes the player keeps on their phone (the Notes page of the
+/// player app). They come in as the player writes them; the DM reads them
+/// here and leaves them alone, so nothing the player writes is overwritten.
+/// A character without a player (one the DM runs) has notes the DM writes.
+fn player_notes_tab(ui: &mut egui::Ui, ch: &mut Character) {
+    if ch.player.trim().is_empty() {
+        heading(ui, "Notes");
+        ui.label(egui::RichText::new("No player has this character; these notes are yours. A player who takes it over sees them on their Notes page.").weak());
+        ui.add(egui::TextEdit::multiline(&mut ch.notes).desired_rows(16).desired_width(f32::INFINITY));
+        return;
+    }
+    heading(ui, &format!("{}'s campaign notes", ch.player.trim()));
+    let words = ch.notes.split_whitespace().count();
+    ui.label(egui::RichText::new(format!("Written by the player in the player app, and updated as they write ({words} words). Read only here; your own notes are under Notes & State.")).weak());
+    ui.add_space(6.0);
+    egui::Frame::group(ui.style()).inner_margin(10.0).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        if ch.notes.trim().is_empty() {
+            ui.label(egui::RichText::new("Nothing written yet.").weak().italics());
+        } else {
+            // selectable, so the DM can copy a line out
+            ui.add(egui::Label::new(egui::RichText::new(&ch.notes).size(15.0)).selectable(true).wrap());
+        }
+    });
 }

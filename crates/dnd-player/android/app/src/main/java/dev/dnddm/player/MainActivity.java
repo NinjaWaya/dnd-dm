@@ -4,13 +4,23 @@ import android.app.NativeActivity;
 import android.content.ClipData;
 import android.content.Intent;
 import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Matrix;
+import android.media.ExifInterface;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.print.PrintAttributes;
+import android.print.PrintManager;
 import android.provider.OpenableColumns;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.Toast;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -21,23 +31,54 @@ import java.util.zip.ZipInputStream;
 
 /**
  * The app itself is the Rust library that NativeActivity loads; this class
- * only adds what needs Android's own screens: picking homebrew files.
+ * only adds what needs Android's own screens: picking homebrew files,
+ * choosing a character picture, and printing an exported character (or
+ * saving it as a PDF).
  *
  * The Rust side asks by writing the file "import.request" into the app's
  * files folder. While the app is in front this activity looks for that file,
  * opens Android's file picker, and copies what the player picks into
  * files/homebrew/, where the Rust side finds it: .toml files as they are,
  * and the .toml files inside a .zip with their folders.
+ *
+ * A character picture works the same way: "portrait.request" holds where
+ * the picture goes; the picked photo is turned upright, made small and saved
+ * there as a PNG.
+ *
+ * Printing works the same way: the Rust side writes the exported page into
+ * the files folder and its path into "print.request"; this activity opens
+ * Android's print screen on that page.
  */
 public class MainActivity extends NativeActivity {
     private static final int PICK_HOMEBREW = 4711;
+    private static final int PICK_PORTRAIT = 4712;
+    // the longest side of a kept character picture, in pixels (portrait.rs SIDE)
+    private static final int PORTRAIT_SIDE = 768;
+    // where the picture being picked goes, until the picker answers
+    private File portraitTarget;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    // the page being printed, kept until its print job has taken it
+    private WebView printView;
     private final Runnable poll = new Runnable() {
         @Override
         public void run() {
             File request = new File(getFilesDir(), "import.request");
             if (request.exists() && request.delete()) {
                 pick();
+            }
+            File portrait = new File(getFilesDir(), "portrait.request");
+            if (portrait.exists()) {
+                String to = readText(portrait).trim();
+                if (portrait.delete() && !to.isEmpty()) {
+                    pickPortrait(new File(to));
+                }
+            }
+            File print = new File(getFilesDir(), "print.request");
+            if (print.exists()) {
+                String page = readText(print).trim();
+                if (print.delete() && !page.isEmpty()) {
+                    print(new File(page));
+                }
             }
             handler.postDelayed(this, 400);
         }
@@ -56,6 +97,134 @@ public class MainActivity extends NativeActivity {
         super.onPause();
     }
 
+    /**
+     * Open Android's print screen on an exported page (print it, or "Save as
+     * PDF"). The page is loaded into a WebView that isn't shown; it is kept
+     * here until the print job has taken it. Only pages in the app's own
+     * files folder are printed.
+     */
+    private void print(File page) {
+        try {
+            String root = getFilesDir().getCanonicalPath() + File.separator;
+            if (!page.getCanonicalPath().startsWith(root) || !page.exists()) {
+                return;
+            }
+            final String html = readText(page);
+            String title = page.getName();
+            if (title.endsWith(".html")) {
+                title = title.substring(0, title.length() - 5);
+            }
+            final String job = title.replace('_', ' ');
+            WebView view = new WebView(this);
+            printView = view;
+            view.setWebViewClient(new WebViewClient() {
+                @Override
+                public void onPageFinished(WebView v, String url) {
+                    PrintManager pm = (PrintManager) getSystemService(PRINT_SERVICE);
+                    if (pm != null) {
+                        pm.print(job, v.createPrintDocumentAdapter(job), new PrintAttributes.Builder().build());
+                    }
+                }
+            });
+            view.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
+        } catch (Exception e) {
+            Toast.makeText(this, "Couldn't open the print screen", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private static String readText(File f) {
+        try (InputStream in = new FileInputStream(f)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[16384];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+            }
+            return out.toString("UTF-8");
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    /** Open Android's picker on photos; the answer comes to onActivityResult. */
+    private void pickPortrait(File to) {
+        try {
+            File dir = new File(getFilesDir(), "portraits");
+            String root = dir.getCanonicalPath() + File.separator;
+            // a picture only goes into the app's own portraits folder
+            if (!to.getCanonicalPath().startsWith(root) || !to.getName().endsWith(".png")) {
+                return;
+            }
+            dir.mkdirs();
+            portraitTarget = to;
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("image/*");
+            startActivityForResult(intent, PICK_PORTRAIT);
+        } catch (Exception e) {
+            portraitTarget = null;
+            Toast.makeText(this, "No photo picker on this device", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /**
+     * Keep the picked photo as a character picture: turned the way the camera
+     * held it, made small, written as a PNG beside the old one and then moved
+     * over it, so the app never reads half a picture.
+     */
+    private void savePortrait(Uri uri, File to) {
+        try {
+            // first only the size, to read a big photo at a fraction of it
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            try (InputStream in = getContentResolver().openInputStream(uri)) {
+                BitmapFactory.decodeStream(in, null, bounds);
+            }
+            int longest = Math.max(bounds.outWidth, bounds.outHeight);
+            if (longest <= 0) {
+                throw new Exception("not a picture");
+            }
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = 1;
+            while (longest / (opts.inSampleSize * 2) >= PORTRAIT_SIDE) {
+                opts.inSampleSize *= 2;
+            }
+            Bitmap bmp;
+            try (InputStream in = getContentResolver().openInputStream(uri)) {
+                bmp = BitmapFactory.decodeStream(in, null, opts);
+            }
+            if (bmp == null) {
+                throw new Exception("not a picture");
+            }
+            int turn = 0;
+            try (InputStream in = getContentResolver().openInputStream(uri)) {
+                if (in != null) {
+                    int o = new ExifInterface(in).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+                    turn = o == ExifInterface.ORIENTATION_ROTATE_90 ? 90 : o == ExifInterface.ORIENTATION_ROTATE_180 ? 180 : o == ExifInterface.ORIENTATION_ROTATE_270 ? 270 : 0;
+                }
+            } catch (Exception ignored) {
+            }
+            float scale = Math.min(1f, (float) PORTRAIT_SIDE / Math.max(bmp.getWidth(), bmp.getHeight()));
+            Matrix m = new Matrix();
+            m.postScale(scale, scale);
+            m.postRotate(turn);
+            Bitmap kept = Bitmap.createBitmap(bmp, 0, 0, bmp.getWidth(), bmp.getHeight(), m, true);
+            File tmp = new File(to.getPath() + ".tmp");
+            try (OutputStream out = new FileOutputStream(tmp)) {
+                kept.compress(Bitmap.CompressFormat.PNG, 100, out);
+            }
+            if (!tmp.renameTo(to)) {
+                to.delete();
+                if (!tmp.renameTo(to)) {
+                    throw new Exception("cannot save");
+                }
+            }
+            Toast.makeText(this, "Picture added", Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Couldn't use that picture", Toast.LENGTH_LONG).show();
+        }
+    }
+
     private void pick() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
@@ -71,6 +240,14 @@ public class MainActivity extends NativeActivity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == PICK_PORTRAIT) {
+            File to = portraitTarget;
+            portraitTarget = null;
+            if (resultCode == RESULT_OK && data != null && data.getData() != null && to != null) {
+                savePortrait(data.getData(), to);
+            }
+            return;
+        }
         if (requestCode != PICK_HOMEBREW || resultCode != RESULT_OK || data == null) {
             return;
         }

@@ -49,6 +49,36 @@ fn starting_equipment_comes_equipped() {
 }
 
 #[test]
+fn a_character_exports_as_a_sheet_a_cheat_sheet_and_a_stat_block() {
+    let lib = Library::load_packs(&[content_dir()]);
+    let mut ch = Character::new("vex", "Vex");
+    ch.species = "elf".into();
+    ch.classes = vec![ClassLevel { class: "wizard".into(), subclass: Some("evocation".into()), level: 3, ..Default::default() }];
+    ch.base_abilities = Abilities { str: 10, dex: 14, con: 13, int: 15, wis: 12, cha: 8 };
+    ch.spells.known = vec!["fire_bolt".into(), "magic_missile".into(), "shield".into()];
+    ch.spells.prepared = vec!["magic_missile".into()];
+    ch.inventory = vec![InventoryItem { item: "dagger".into(), qty: 1, equipped: true, ..Default::default() }];
+    let s = derive(&ch, &lib);
+    let sheet = dnd_core::export::character_sheet_html(&s, &lib);
+    let cheat = dnd_core::export::sheet_with_cheat_sheet_html(&s, &lib);
+    let block = dnd_core::export::stat_block_html(&s, &lib);
+    // the cheat sheet is the sheet and more: features and spells in full
+    assert!(cheat.len() > sheet.len() && cheat.contains("cheat sheet") && cheat.contains("1st level spells"));
+    assert!(cheat.contains(&lib.spells["magic_missile"].description[..40]), "a spell's description");
+    // the stat block reads like a monster's
+    for part in ["Armor Class", "Hit Points", "Saving Throws", "Senses", "passive Perception", "Spellcasting.", "Cantrips (at will)", "1st level (", "<h3>Actions</h3>", "Melee or Ranged Weapon Attack:", "to hit, reach 5 ft."] {
+        assert!(block.contains(part), "missing {part:?}");
+    }
+    assert!(block.contains("(3d6"), "hit points with their dice: {}", &block[block.find("Hit Points").unwrap()..][..80]);
+    if let Ok(dir) = std::env::var("DND_EXPORT_SAMPLES") {
+        let dir = std::path::PathBuf::from(dir);
+        std::fs::write(dir.join("sheet.html"), &sheet).unwrap();
+        std::fs::write(dir.join("cheat.html"), &cheat).unwrap();
+        std::fs::write(dir.join("stat_block.html"), &block).unwrap();
+    }
+}
+
+#[test]
 fn a_player_can_multiclass_by_the_srd_rules() {
     use dnd_core::builder::{multiclass_failure, prepare_player_character, UploadContext};
     let lib = Library::load_packs(&[content_dir()]);

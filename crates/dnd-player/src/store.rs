@@ -260,16 +260,13 @@ impl Store {
     pub fn clear_draft(&self, key: &str) {
         if !key.is_empty() {
             let _ = std::fs::remove_file(self.drafts_dir().join(format!("{key}.toml")));
+            let _ = std::fs::remove_file(crate::portrait::path(&self.dir, &crate::portrait::Owner::Draft(key.into())));
         }
     }
 
     /// Where homebrew content files are kept on this device.
     pub fn homebrew_dir(&self) -> PathBuf {
         self.dir.join("homebrew")
-    }
-
-    pub fn export_path(&self, id: &str) -> PathBuf {
-        self.dir.join(format!("{id}_sheet.html"))
     }
 }
 

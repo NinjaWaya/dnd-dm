@@ -7,7 +7,7 @@ use crate::ui;
 use dnd_core::api::*;
 use dnd_core::expr::{self, Env};
 use dnd_core::{Character, Rng, Sheet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,6 +29,8 @@ pub enum Tab {
     Combat,
     Spells,
     Items,
+    Features,
+    Persona,
     Notes,
     Party,
     Dice,
@@ -36,14 +38,16 @@ pub enum Tab {
 }
 
 impl Tab {
-    pub const ALL: [Tab; 8] = [Tab::Stats, Tab::Combat, Tab::Spells, Tab::Items, Tab::Notes, Tab::Party, Tab::Dice, Tab::Settings];
+    pub const ALL: [Tab; 10] = [Tab::Stats, Tab::Combat, Tab::Spells, Tab::Items, Tab::Features, Tab::Persona, Tab::Notes, Tab::Party, Tab::Dice, Tab::Settings];
     pub fn icon(self) -> &'static str {
         match self {
             Tab::Stats => "👤",
             Tab::Combat => "⚔",
             Tab::Spells => "✨",
             Tab::Items => "🎒",
-            Tab::Notes => "📜",
+            Tab::Features => "📜",
+            Tab::Notes => "📝",
+            Tab::Persona => "🎭",
             Tab::Party => "🗺",
             Tab::Dice => "🎲",
             Tab::Settings => "⚙",
@@ -51,7 +55,7 @@ impl Tab {
     }
     /// Pages reached through the "More" button of the bottom bar.
     pub fn in_more(self) -> bool {
-        matches!(self, Tab::Dice | Tab::Notes | Tab::Settings)
+        matches!(self, Tab::Dice | Tab::Features | Tab::Persona | Tab::Notes | Tab::Settings)
     }
 
     pub fn label(self) -> &'static str {
@@ -60,7 +64,9 @@ impl Tab {
             Tab::Combat => "Combat",
             Tab::Spells => "Spells",
             Tab::Items => "Items",
+            Tab::Features => "Features",
             Tab::Notes => "Notes",
+            Tab::Persona => "Persona",
             Tab::Party => "Map",
             Tab::Dice => "Dice",
             Tab::Settings => "Settings",
@@ -133,6 +139,8 @@ pub struct PlayerApp {
     /// The sheet that is open was made on this device from the draft with
     /// this key; the DM's server knows nothing of it.
     pub viewing_local: Option<String>,
+    /// Character pictures loaded for drawing.
+    pub portraits: crate::portrait::Textures,
     /// The builder's list as the DM (or the app itself) gave it, without this device's homebrew.
     base_builder: Option<BuilderOptions>,
     /// Homebrew on this device: what was imported, what could not be read.
@@ -232,6 +240,25 @@ fn assigned_to(d: &Character, game: &Option<(String, String)>) -> bool {
     }
 }
 
+/// What a character can be exported as, for printing (or saving as PDF).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExportKind {
+    /// The character sheet.
+    Sheet,
+    /// The sheet, then every feature and spell in full.
+    CheatSheet,
+    /// A stat block in the style of the SRD's monsters.
+    StatBlock,
+}
+
+/// Which character to export: one on this device (by its key), or one the
+/// DM has (by its id; this device keeps a copy of each sheet it has opened).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExportWhat {
+    Local(String),
+    Dm(String),
+}
+
 /// The game a character is assigned to, for people: its campaign, or the DM's address.
 fn game_label(d: &Character) -> Option<String> {
     crate::ui::create::assigned_game(d).map(|(url, campaign)| if campaign.is_empty() { url } else { campaign })
@@ -286,6 +313,7 @@ impl PlayerApp {
             refused_keys: Vec::new(),
             shelf_checked: Instant::now(),
             viewing_local: None,
+            portraits: Default::default(),
             base_builder: None,
             homebrew_files: Vec::new(),
             homebrew_warnings: Vec::new(),
@@ -713,6 +741,89 @@ impl PlayerApp {
         }
     }
 
+    /// The draft key of the character being built, made now if it has none
+    /// yet (so a picture can be kept beside it before it is first saved).
+    pub fn draft_key_now(&mut self) -> String {
+        if self.draft_key.is_empty() {
+            self.draft_key = self.store.new_draft_key();
+            self.config.draft_key = self.draft_key.clone();
+            self.store.save_config(&self.config);
+        }
+        self.draft_key.clone()
+    }
+
+    /// The character being built has no key until it is first saved: a
+    /// picture for it (`Draft("")`) makes its key now.
+    fn resolve_owner(&mut self, who: &crate::portrait::Owner) -> crate::portrait::Owner {
+        match who {
+            crate::portrait::Owner::Draft(k) if k.is_empty() => crate::portrait::Owner::Draft(self.draft_key_now()),
+            w => w.clone(),
+        }
+    }
+
+    /// Where the picture of `who` is kept on this device.
+    pub fn portrait_path(&self, who: &crate::portrait::Owner) -> PathBuf {
+        crate::portrait::path(&self.store.dir, who)
+    }
+
+    /// Whose picture the open sheet shows: the character built here it came
+    /// from (or that was sent from here to the DM), else the DM's own.
+    pub fn sheet_portrait_owner(&self) -> Option<crate::portrait::Owner> {
+        use crate::portrait::Owner;
+        if let Some(key) = &self.viewing_local {
+            return Some(Owner::Draft(key.clone()));
+        }
+        let id = self.character.as_ref().map(|c| c.id.clone()).filter(|id| !id.is_empty())?;
+        let linked = std::iter::once((&self.draft_key, &self.draft))
+            .chain(self.shelf.iter().map(|p| (&p.key, &p.draft)))
+            .find(|(k, d)| !k.is_empty() && crate::ui::create::rebuilds(d).as_deref() == Some(id.as_str()))
+            .map(|(k, _)| Owner::Draft(k.clone()));
+        Some(linked.unwrap_or(Owner::Dm(id)))
+    }
+
+    /// The picture of `who`, ready to draw, if it has one.
+    pub fn portrait(&mut self, ctx: &egui::Context, who: &crate::portrait::Owner) -> Option<egui::TextureHandle> {
+        if matches!(who, crate::portrait::Owner::Draft(k) if k.is_empty()) {
+            return None;
+        }
+        let path = self.portrait_path(who);
+        self.portraits.get(ctx, &path)
+    }
+
+    /// The "Choose picture" button. On a phone this asks Android for its
+    /// photo picker (the activity watches for the request file, makes the
+    /// picture small and saves it where `portrait_path` says); on a computer
+    /// a picture file is dropped on the window instead.
+    pub fn ask_for_portrait(&mut self, who: &crate::portrait::Owner) {
+        let who = self.resolve_owner(who);
+        let to = self.portrait_path(&who);
+        let _ = std::fs::create_dir_all(crate::portrait::dir(&self.store.dir));
+        #[cfg(target_os = "android")]
+        {
+            let _ = std::fs::write(self.store.dir.join("portrait.request"), to.display().to_string());
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = to;
+            self.set_status("Drop a picture file (PNG or JPEG) on this window", false);
+        }
+    }
+
+    /// Keep a picture file (dropped on the window) as `who`'s picture.
+    pub fn import_portrait(&mut self, from: &Path, who: &crate::portrait::Owner) {
+        let who = self.resolve_owner(who);
+        let to = self.portrait_path(&who);
+        match crate::portrait::import(from, &to) {
+            Ok(()) => self.set_status("Picture added", false),
+            Err(e) => self.set_status(format!("Could not use {}: {e}", from.display()), true),
+        }
+    }
+
+    /// Take away `who`'s picture.
+    pub fn remove_portrait(&mut self, who: &crate::portrait::Owner) {
+        let _ = std::fs::remove_file(self.portrait_path(who));
+    }
+
     /// True when the server would accept a character from this device now.
     pub fn can_create(&self) -> bool {
         self.online && self.seat.as_ref().map(|s| s.can_create).unwrap_or(false)
@@ -765,6 +876,70 @@ impl PlayerApp {
         // the next one to go is looked for straight away
         self.shelf_checked = Instant::now().checked_sub(Duration::from_secs(1)).unwrap_or_else(Instant::now);
         self.persist();
+    }
+
+    /// The sheet of a character to export: the DM's copy kept on this device
+    /// when there is one (it has what happened at the table), else the sheet
+    /// worked out here from the character built on this device.
+    fn export_sheet(&self, what: &ExportWhat, lib: &dnd_core::Library) -> Result<dnd_core::Sheet, String> {
+        match what {
+            ExportWhat::Dm(id) => self.store.load_cached(id).map(|(_, s)| s).ok_or_else(|| "Open its sheet once while connected to the DM, so this phone has a copy to export".to_string()),
+            ExportWhat::Local(key) => {
+                let draft = if *key == self.draft_key && !key.is_empty() { Some(self.draft.clone()) } else { self.shelf.iter().find(|p| p.key == *key).map(|p| p.draft.clone()) };
+                let draft = draft.ok_or("That character isn't on this device any more")?;
+                if let Some((_, s)) = crate::ui::create::rebuilds(&draft).and_then(|id| self.store.load_cached(&id)) {
+                    return Ok(s);
+                }
+                let ch = self.prepared(lib, &Self::form_of(&draft)).map_err(|e| format!("Not finished yet: {e}"))?;
+                Ok(dnd_core::derive(&ch, lib))
+            }
+        }
+    }
+
+    /// Export a character for printing: the page is written to this device,
+    /// then opened in the browser (desktop) or in Android's print screen,
+    /// which can also save it as a PDF.
+    pub fn export_character(&mut self, what: &ExportWhat, kind: ExportKind) {
+        let lib = self.builder_lib.take();
+        let empty = dnd_core::Library::new();
+        let l = lib.as_ref().unwrap_or(&empty);
+        let made = self.export_sheet(what, l).map(|s| {
+            let html = match kind {
+                ExportKind::Sheet => dnd_core::export::character_sheet_html(&s, l),
+                ExportKind::CheatSheet => dnd_core::export::sheet_with_cheat_sheet_html(&s, l),
+                ExportKind::StatBlock => dnd_core::export::stat_block_html(&s, l),
+            };
+            (s, html)
+        });
+        self.builder_lib = lib;
+        let (s, html) = match made {
+            Ok(x) => x,
+            Err(e) => return self.set_status(e, true),
+        };
+        let suffix = match kind {
+            ExportKind::Sheet => "sheet",
+            ExportKind::CheatSheet => "sheet_and_cheat_sheet",
+            ExportKind::StatBlock => "stat_block",
+        };
+        let base = Character::slug(&s.name);
+        let dir = self.store.dir.join("exports");
+        let path = dir.join(format!("{}_{suffix}.html", if base.is_empty() { "character" } else { &base }));
+        if let Err(e) = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, html)) {
+            return self.set_status(format!("Couldn't write the export: {e}"), true);
+        }
+        #[cfg(target_os = "android")]
+        {
+            // MainActivity looks for this file and opens Android's print screen on the page
+            match std::fs::write(self.store.dir.join("print.request"), path.to_string_lossy().as_bytes()) {
+                Ok(()) => self.set_status("Opening the print screen: print it, or choose Save as PDF", false),
+                Err(e) => self.set_status(format!("Couldn't open the print screen: {e}"), true),
+            }
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = open::that(&path);
+            self.set_status(format!("Opened in your browser: print it from there, or save it as a PDF ({})", path.display()), false);
+        }
     }
 
     /// Throw away the draft open in the builder (the others stay).
@@ -1479,9 +1654,35 @@ impl PlayerApp {
         }
     }
 
+    /// Copy what the player wrote on the sheet of a character built on this
+    /// device (campaign notes, appearance, personality, ideals, bonds, flaws,
+    /// backstory) into that character, and save it.
+    fn keep_writing_local(&mut self, key: &str, from: &Character) {
+        let copy = |d: &mut Character| {
+            d.notes = from.notes.clone();
+            d.appearance = from.appearance.clone();
+            d.personality = from.personality.clone();
+            d.ideals = from.ideals.clone();
+            d.bonds = from.bonds.clone();
+            d.flaws = from.flaws.clone();
+            d.backstory = from.backstory.clone();
+        };
+        if key == self.draft_key && !key.is_empty() {
+            copy(&mut self.draft);
+            self.save_draft();
+        } else if let Some(p) = self.shelf.iter_mut().find(|p| p.key == key) {
+            copy(&mut p.draft);
+            self.store.save_draft(key, &p.draft);
+        }
+    }
+
     fn flush_edits(&mut self, force: bool) {
-        if self.viewing_local.is_some() {
-            // a sheet made on this device: the DM has no such character to change
+        if let Some(key) = self.viewing_local.clone() {
+            // a sheet made on this device: the DM has no such character to change, but the
+            // player's own writing (campaign notes, the Persona page) goes back to the character here
+            if let Some(c) = self.character.clone().filter(|c| self.synced.as_ref() != Some(c)) {
+                self.keep_writing_local(&key, &c);
+            }
             self.synced = self.character.clone();
             self.last_edit = None;
             return;
@@ -1611,6 +1812,20 @@ impl eframe::App for PlayerApp {
         self.note_draft_change();
         self.queue_next_upload();
         self.auto_send(false);
+        // a picture dropped on the window (a computer) while building a character, or on its Persona page
+        if matches!(self.screen, Screen::Create | Screen::Sheet) {
+            let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).filter(|p| crate::portrait::is_picture(p)).collect());
+            if let Some(p) = dropped.last() {
+                let who = match self.screen {
+                    Screen::Create => Some(crate::portrait::Owner::Draft(self.draft_key.clone())),
+                    _ if self.tab == Tab::Persona => self.sheet_portrait_owner(),
+                    _ => None,
+                };
+                if let Some(who) = who {
+                    self.import_portrait(p, &who);
+                }
+            }
+        }
         if self.screen == Screen::Connect {
             self.watch_homebrew();
             // files dropped on the window (a computer) are homebrew to import
@@ -1669,6 +1884,8 @@ impl eframe::App for PlayerApp {
             Screen::Create => ui::create::show(self, ctx),
             Screen::Sheet => ui::sheet::show(self, ctx),
         }
+        // the Export pop-up, over whichever screen it was opened from
+        ui::shelf::export_popup(self, ctx);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
@@ -1760,6 +1977,23 @@ mod tests {
         app.url_input = url.into();
         app.name_input = name.into();
         app.connect();
+    }
+
+    #[test]
+    fn a_character_on_the_device_can_be_exported() {
+        let dir = scratch_dir("export");
+        let mut app = PlayerApp::with_context(&egui::Context::default(), dir.clone());
+        app.open_builder();
+        app.draft = finished_draft("Brannoc");
+        app.save_draft();
+        let key = app.draft_key.clone();
+        let lib = app.builder_lib.take().expect("the built-in content");
+        let s = app.export_sheet(&ExportWhat::Local(key), &lib).expect("a finished character has a sheet to export");
+        assert_eq!(s.name, "Brannoc");
+        assert!(dnd_core::export::stat_block_html(&s, &lib).contains("Brannoc"));
+        // the DM's copy of a character this device never opened: said plainly
+        assert!(app.export_sheet(&ExportWhat::Dm("nobody".into()), &lib).unwrap_err().contains("Open its sheet once"));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

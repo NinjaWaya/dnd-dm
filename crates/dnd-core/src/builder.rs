@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 
 /// Longest free-text field a player may upload.
 const TEXT_LIMIT: usize = 4000;
+/// Campaign notes grow session by session, so they may be much longer.
+const NOTES_LIMIT: usize = 100_000;
 
 /// Everything the player app needs to offer the choices: the visible species,
 /// classes, subclasses, backgrounds and feats, item names for starting gear,
@@ -1032,7 +1034,7 @@ pub fn prepare_player_character(lib: &Library, campaign: &Campaign, player: &str
             }
         }
     }
-    ch.notes = clean_text(&up.notes, TEXT_LIMIT);
+    ch.notes = clean_text(&up.notes, NOTES_LIMIT);
     ch.hp.current = crate::sheet::derive(&ch, lib).hp_max;
     // the DM may allow rule breaks for everyone, or for the character being rebuilt
     let old = cx.replacing.and_then(|r| campaign.character(r));
