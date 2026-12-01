@@ -77,3 +77,41 @@ pub fn portrait_card(app: &mut crate::PlayerApp, ui: &mut egui::Ui, who: &crate:
         }
     });
 }
+
+/// A card with `id` was just opened: on the next frame [`reveal_if_asked`]
+/// scrolls it into view (a card near the bottom would open out of sight).
+pub fn reveal_next(ui: &egui::Ui, id: egui::Id) {
+    ui.data_mut(|d| d.insert_temp(id.with("reveal"), true));
+}
+
+/// Scroll `rect` (the card with `id`) into view if it was just opened: all
+/// of it when it fits on the screen, else from its top.
+pub fn reveal_if_asked(ui: &egui::Ui, id: egui::Id, rect: egui::Rect) {
+    let key = id.with("reveal");
+    if ui.data_mut(|d| d.remove_temp::<bool>(key)).unwrap_or(false) {
+        let fits = rect.height() < ui.clip_rect().height() - 8.0;
+        ui.scroll_to_rect(rect, if fits { None } else { Some(egui::Align::TOP) });
+    }
+}
+
+/// Call at the end of a scrolling page: for a moment after the on-screen
+/// keyboard comes up (or changes height), the text box being typed in is
+/// scrolled back into view above it.
+pub fn keep_typing_in_view(ui: &egui::Ui) {
+    let ctx = ui.ctx().clone();
+    let kb = crate::keyboard_height(&ctx);
+    let key = egui::Id::new("keyboard_seen");
+    let now = ctx.input(|i| i.time);
+    let (last, mut at): (f32, f64) = ctx.data(|d| d.get_temp(key)).unwrap_or((0.0, f64::NEG_INFINITY));
+    if (kb - last).abs() > 1.0 {
+        at = now;
+        ctx.data_mut(|d| d.insert_temp(key, (kb, now)));
+    }
+    if kb > 0.0 && now - at < 0.8 {
+        if let Some(rect) = ctx.memory(|m| m.focused()).and_then(|f| ctx.read_response(f)).map(|r| r.rect) {
+            let fits = rect.height() < ui.clip_rect().height() - 8.0;
+            ui.scroll_to_rect(rect, if fits { None } else { Some(egui::Align::BOTTOM) });
+        }
+        ctx.request_repaint();
+    }
+}

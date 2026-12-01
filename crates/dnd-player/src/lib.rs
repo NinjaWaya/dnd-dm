@@ -18,27 +18,54 @@ pub use app::PlayerApp;
 #[cfg(target_os = "android")]
 pub static ANDROID_APP: std::sync::OnceLock<winit::platform::android::activity::AndroidApp> = std::sync::OnceLock::new();
 
-/// (top, bottom) insets in logical points that the system bars cover.
-pub fn system_insets(ctx: &egui::Context) -> (f32, f32) {
+/// (top, bottom) in logical points: the status bar, and what covers the
+/// bottom of the screen (the navigation bar, or the on-screen keyboard while
+/// it is up; the activity is resized for the keyboard). None off Android, or
+/// before Android has said.
+fn covered(ctx: &egui::Context) -> Option<(f32, f32)> {
     #[cfg(target_os = "android")]
     {
-        if let Some(app) = ANDROID_APP.get() {
-            let r = app.content_rect();
-            let ppp = ctx.pixels_per_point().max(0.5);
-            let screen_h = ctx.screen_rect().height();
-            let top = (r.top as f32 / ppp).max(0.0);
-            let bottom = (screen_h - r.bottom as f32 / ppp).max(0.0);
-            if top < 200.0 && bottom < 200.0 {
-                return (top, bottom);
-            }
-        }
-        (24.0, 16.0)
+        let r = ANDROID_APP.get()?.content_rect();
+        let ppp = ctx.pixels_per_point().max(0.5);
+        let screen_h = ctx.screen_rect().height();
+        let top = (r.top as f32 / ppp).max(0.0);
+        let bottom = (screen_h - r.bottom as f32 / ppp).max(0.0);
+        // a content rect not known yet (or nonsense) is left alone
+        (r.bottom > r.top && top < 200.0 && bottom < screen_h * 0.75).then_some((top, bottom))
     }
     #[cfg(not(target_os = "android"))]
     {
         let _ = ctx;
-        (0.0, 0.0)
+        None
     }
+}
+
+/// Anything taller than this at the bottom of the screen is the keyboard;
+/// a navigation bar is far shorter.
+const KEYBOARD_MIN: f32 = 120.0;
+
+/// (top, bottom) insets in logical points that the system bars cover. The
+/// keyboard is not counted (see [`keyboard_height`]): while it is up the
+/// bottom inset stays the navigation bar's.
+pub fn system_insets(ctx: &egui::Context) -> (f32, f32) {
+    if cfg!(not(target_os = "android")) {
+        return (0.0, 0.0);
+    }
+    let key = egui::Id::new("navigation_bar_height");
+    match covered(ctx) {
+        Some((top, bottom)) if bottom <= KEYBOARD_MIN => {
+            ctx.data_mut(|d| d.insert_temp(key, bottom));
+            (top, bottom)
+        }
+        Some((top, _)) => (top, ctx.data(|d| d.get_temp(key)).unwrap_or(16.0)),
+        None => (24.0, 16.0),
+    }
+}
+
+/// How much of the bottom of the screen the on-screen keyboard covers (the
+/// navigation bar under it included), in logical points; 0 when it is down.
+pub fn keyboard_height(ctx: &egui::Context) -> f32 {
+    covered(ctx).map(|(_, b)| b).filter(|b| *b > KEYBOARD_MIN).unwrap_or(0.0)
 }
 
 #[cfg(target_os = "android")]

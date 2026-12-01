@@ -111,7 +111,13 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
         }
     });
 
-    // ---- bottom bar: at most six places, the rest behind "More"
+    // ---- bottom bar: at most six places, the rest behind "More". While the keyboard is up
+    // it gives way, so there is more room to see what is being typed.
+    let typing = crate::keyboard_height(ctx) > 0.0;
+    if typing {
+        egui::TopBottomPanel::bottom("tabs_typing").exact_height(inset_bottom).show_separator_line(false).frame(egui::Frame::new().fill(theme::BG)).show(ctx, |_| {});
+    }
+    if !typing {
     egui::TopBottomPanel::bottom("tabs").frame(egui::Frame::new().fill(theme::BG).inner_margin(egui::Margin { left: 4, right: 4, top: 4, bottom: 4 + inset_bottom as i8 })).show(ctx, |ui| {
         let caster = app.sheet.as_ref().map(|s| !s.spellcasting.is_empty()).unwrap_or(true);
         let mut nav: Vec<(Tab, &str, &str)> = vec![(Tab::Stats, Tab::Stats.icon(), Tab::Stats.label()), (Tab::Combat, Tab::Combat.icon(), "Combat")];
@@ -151,6 +157,7 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
             }
         });
     });
+    }
 
     // scrolling tabs put their scroll bar on the screen edge, so they keep the right margin inside the scroll area
     let scrolls = app.sheet.is_some() && app.character.is_some() && app.tab != Tab::Party;
@@ -475,9 +482,14 @@ fn feature_card(ui: &mut egui::Ui, f: &dnd_core::sheet::FeatureLine) {
             ui.add(egui::Label::new(text).wrap());
         }
     });
+    // just opened: show all of it, even at the bottom of the page
+    crate::ui::reveal_if_asked(ui, id, r.response.rect);
     let card = ui.interact(r.response.rect, id.with("tap"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
     if dnd_mapview::help::tapped(ui, &card) {
         ui.data_mut(|d| d.insert_temp(id, !open));
+        if !open {
+            crate::ui::reveal_next(ui, id);
+        }
     }
 }
 

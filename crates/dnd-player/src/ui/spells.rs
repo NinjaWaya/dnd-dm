@@ -277,7 +277,7 @@ fn book(app: &mut PlayerApp, ui: &mut egui::Ui, s: &Sheet, lib: &Library) {
         let granted = s.spells_granted.contains(&sp.id);
         let ready = sp.level == 0 || !prepares || is_prepared || granted;
         let open = app.ui_state.spell_open == sp.id;
-        theme::card().show(ui, |ui| {
+        let card = theme::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 if granted && sp.level > 0 {
@@ -299,6 +299,9 @@ fn book(app: &mut PlayerApp, ui: &mut egui::Ui, s: &Sheet, lib: &Library) {
                 });
                 if name_tapped(ui, head.response.rect, ("spell_head", &sp.id)) {
                     app.ui_state.spell_open = if open { String::new() } else { sp.id.clone() };
+                    if !open {
+                        crate::ui::reveal_next(ui, egui::Id::new(("spell_card", &sp.id)));
+                    }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if sp.level == 0 {
@@ -344,6 +347,7 @@ fn book(app: &mut PlayerApp, ui: &mut egui::Ui, s: &Sheet, lib: &Library) {
                 }
             }
         });
+        crate::ui::reveal_if_asked(ui, egui::Id::new(("spell_card", &sp.id)), card.response.rect);
     }
     // spells the sheet lists that this app has no text for (DM-only content)
     for id in ch.spells.known.iter().filter(|id| !lib.spells.contains_key(*id)) {
@@ -418,7 +422,7 @@ fn book(app: &mut PlayerApp, ui: &mut egui::Ui, s: &Sheet, lib: &Library) {
         let mut learn: Option<String> = None;
         for sp in list {
             let open = app.ui_state.spell_open == sp.id;
-            theme::card().show(ui, |ui| {
+            let card = theme::card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     let room = theme::Room::new(ui, ("learn", &sp.id));
@@ -430,6 +434,9 @@ fn book(app: &mut PlayerApp, ui: &mut egui::Ui, s: &Sheet, lib: &Library) {
                     });
                     if name_tapped(ui, head.response.rect, ("learn_head", &sp.id)) {
                         app.ui_state.spell_open = if open { String::new() } else { sp.id.clone() };
+                        if !open {
+                            crate::ui::reveal_next(ui, egui::Id::new(("spell_card", &sp.id)));
+                        }
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.add(theme::big_button("Learn")).clicked() {
@@ -443,6 +450,7 @@ fn book(app: &mut PlayerApp, ui: &mut egui::Ui, s: &Sheet, lib: &Library) {
                     details(ui, sp);
                 }
             });
+            crate::ui::reveal_if_asked(ui, egui::Id::new(("spell_card", &sp.id)), card.response.rect);
         }
         if let Some(id) = learn {
             let mut known = ch.spells.known.clone();

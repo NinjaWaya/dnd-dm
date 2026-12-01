@@ -138,7 +138,10 @@ pub fn page_scroll<R>(ui: &mut egui::Ui, area: egui::ScrollArea, right_pad: i8, 
     };
     let out = area.show(ui, |ui| {
         ui.spacing_mut().scroll = normal; // scroll areas inside the page keep the usual bars
-        egui::Frame::new().inner_margin(egui::Margin { left: 0, right: right_pad, top: 0, bottom: 0 }).show(ui, add).inner
+        let out = egui::Frame::new().inner_margin(egui::Margin { left: 0, right: right_pad, top: 0, bottom: 0 }).show(ui, add).inner;
+        // the on-screen keyboard just came up: the text box being typed in stays in sight
+        crate::ui::keep_typing_in_view(ui);
+        out
     });
     ui.spacing_mut().scroll = normal;
     out.inner
