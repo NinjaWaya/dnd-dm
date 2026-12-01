@@ -94,12 +94,21 @@ pub fn reveal_if_asked(ui: &egui::Ui, id: egui::Id, rect: egui::Rect) {
     }
 }
 
-/// Call at the end of a scrolling page: for a moment after the on-screen
-/// keyboard comes up (or changes height), the text box being typed in is
-/// scrolled back into view above it.
-pub fn keep_typing_in_view(ui: &egui::Ui) {
+
+/// Call at the end of a scrolling page. The page keeps its size while the
+/// on-screen keyboard is up (a text box that left the screen, even for a
+/// frame, would make Android close the keyboard again); instead the page
+/// gets room at its end as tall as the part under the keyboard, and for a
+/// moment after the keyboard comes up (or changes height) the text box
+/// being typed in is scrolled to sit just above it.
+pub fn keep_typing_in_view(ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     let kb = crate::keyboard_height(&ctx);
+    // how much of this page the keyboard covers
+    let hidden = if kb > 0.0 { (ui.clip_rect().bottom() - (ctx.screen_rect().bottom() - kb)).max(0.0) } else { 0.0 };
+    if hidden > 0.0 {
+        ui.add_space(hidden);
+    }
     let key = egui::Id::new("keyboard_seen");
     let now = ctx.input(|i| i.time);
     let (last, mut at): (f32, f64) = ctx.data(|d| d.get_temp(key)).unwrap_or((0.0, f64::NEG_INFINITY));
@@ -109,8 +118,13 @@ pub fn keep_typing_in_view(ui: &egui::Ui) {
     }
     if kb > 0.0 && now - at < 0.8 {
         if let Some(rect) = ctx.memory(|m| m.focused()).and_then(|f| ctx.read_response(f)).map(|r| r.rect) {
-            let fits = rect.height() < ui.clip_rect().height() - 8.0;
-            ui.scroll_to_rect(rect, if fits { None } else { Some(egui::Align::BOTTOM) });
+            // the box and the keyboard under it; a box too tall for what is left shows from its top
+            let room = ui.clip_rect().height() - hidden - 8.0;
+            if rect.height() < room {
+                ui.scroll_to_rect(rect.with_max_y(rect.max.y + hidden + 8.0), None);
+            } else {
+                ui.scroll_to_rect(rect, Some(egui::Align::TOP));
+            }
         }
         ctx.request_repaint();
     }

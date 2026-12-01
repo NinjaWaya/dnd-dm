@@ -1873,13 +1873,6 @@ impl eframe::App for PlayerApp {
             }
         }
         self.shot.tick(ctx);
-        // the on-screen keyboard: every page ends above it (the panels of each page keep
-        // room for the navigation bar themselves, which the keyboard covers)
-        let keyboard = crate::keyboard_height(ctx);
-        if keyboard > 0.0 {
-            let (_, nav) = crate::system_insets(ctx);
-            egui::TopBottomPanel::bottom("keyboard_room").exact_height((keyboard - nav).max(0.0)).show_separator_line(false).frame(egui::Frame::new().fill(crate::theme::BG)).show(ctx, |_| {});
-        }
         match self.screen {
             Screen::Connect => ui::connect::show(self, ctx),
             Screen::Characters => ui::shelf::page(self, ctx),
