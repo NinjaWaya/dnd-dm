@@ -119,7 +119,7 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
             nav.push((Tab::Spells, Tab::Spells.icon(), "Spells"));
         }
         nav.push((Tab::Items, Tab::Items.icon(), "Items"));
-        nav.push((Tab::Party, Tab::Party.icon(), "Map"));
+        nav.push((Tab::Persona, Tab::Persona.icon(), "Persona"));
         nav.push((Tab::Settings, "☰", "More"));
         let w = ui.available_width() / nav.len() as f32;
         ui.horizontal(|ui| {
@@ -170,6 +170,19 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
             });
             return;
         }
+        if app.tab.in_more() {
+            app.ui_state.more_tab = Some(app.tab);
+            let pages = [Tab::Dice, Tab::Party, Tab::Notes, Tab::Settings];
+            let at = pages.iter().position(|t| *t == app.tab).unwrap_or(0);
+            ui.horizontal(|ui| {
+                // a scrolling page has no right margin of its own (see above); the map does
+                ui.set_width(ui.available_width() - if scrolls { 12.0 } else { 0.0 });
+                if let Some(i) = theme::segmented(ui, &["Dice", "Map", "Notes", "Settings"], at) {
+                    app.tab = pages[i];
+                }
+            });
+            ui.add_space(2.0);
+        }
         if app.tab == Tab::Party {
             if offline {
                 ui.add_space(30.0);
@@ -180,18 +193,6 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
             crate::ui::map::show(app, ui);
             return;
         }
-        if app.tab.in_more() {
-            app.ui_state.more_tab = Some(app.tab);
-            let pages = [Tab::Dice, Tab::Features, Tab::Persona, Tab::Notes, Tab::Settings];
-            let at = pages.iter().position(|t| *t == app.tab).unwrap_or(0);
-            ui.horizontal(|ui| {
-                ui.set_width(ui.available_width() - 12.0);
-                if let Some(i) = theme::segmented(ui, &["Dice", "Features", "Persona", "Notes", "Settings"], at) {
-                    app.tab = pages[i];
-                }
-            });
-            ui.add_space(2.0);
-        }
         // DND_PLAYER_SCROLL=<points> starts scrolled down (screenshots)
         let mut area = egui::ScrollArea::vertical().auto_shrink([false, false]);
         if let Some(y) = std::env::var("DND_PLAYER_SCROLL").ok().and_then(|v| v.parse::<f32>().ok()) {
@@ -200,7 +201,7 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
         theme::page_scroll(ui, area, 12, |ui| {
             // offline: everything on the page can be read and scrolled, nothing can be pressed.
             // Settings stay usable (switch game, text size); the Features page handles its own text boxes.
-            if offline && !matches!(app.tab, Tab::Settings | Tab::Features | Tab::Persona | Tab::Notes) {
+            if offline && !matches!(app.tab, Tab::Settings | Tab::Persona | Tab::Notes) {
                 ui.disable();
             }
             match app.tab {
@@ -208,7 +209,6 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
             Tab::Combat => combat_tab(app, ui),
             Tab::Spells => crate::ui::spells::tab(app, ui),
             Tab::Items => items_tab(app, ui),
-            Tab::Features => features_tab(app, ui),
             Tab::Notes => notes_tab(app, ui),
             Tab::Persona => persona_tab(app, ui),
             Tab::Party => {}
@@ -876,19 +876,6 @@ fn items_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
     });
 }
 
-// ------------------------------------------------------------------ Notes & features
-
-fn features_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
-    let s = sheet(app);
-    section(ui, "Features & traits");
-    for f in &s.features {
-        let title = format!("{}  {}", f.name, theme_sub(&f.source, f.uses, &f.recharge));
-        egui::CollapsingHeader::new(egui::RichText::new(title)).id_salt(("feat", &f.name, &f.source)).show(ui, |ui| {
-            ui.label(&f.description);
-        });
-    }
-}
-
 // ------------------------------------------------------------------ Campaign notes
 
 /// The player's own notes on the campaign. They go to the DM's server with
@@ -962,15 +949,6 @@ fn persona_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
     ui.add(egui::TextEdit::multiline(&mut ch.appearance).desired_rows(3).desired_width(f32::INFINITY).hint_text("What do people see?"));
     section(ui, "Backstory");
     ui.add(egui::TextEdit::multiline(&mut ch.backstory).desired_rows(6).desired_width(f32::INFINITY).hint_text("Where do you come from?"));
-}
-
-fn theme_sub(source: &str, uses: Option<i64>, recharge: &str) -> String {
-    let mut s = format!("({source}");
-    if let Some(u) = uses {
-        s.push_str(&format!(", {u}× / {}", if recharge.is_empty() { "rest" } else { recharge }));
-    }
-    s.push(')');
-    s
 }
 
 // ------------------------------------------------------------------ Dice

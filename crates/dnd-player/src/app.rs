@@ -29,7 +29,6 @@ pub enum Tab {
     Combat,
     Spells,
     Items,
-    Features,
     Persona,
     Notes,
     Party,
@@ -38,14 +37,13 @@ pub enum Tab {
 }
 
 impl Tab {
-    pub const ALL: [Tab; 10] = [Tab::Stats, Tab::Combat, Tab::Spells, Tab::Items, Tab::Features, Tab::Persona, Tab::Notes, Tab::Party, Tab::Dice, Tab::Settings];
+    pub const ALL: [Tab; 9] = [Tab::Stats, Tab::Combat, Tab::Spells, Tab::Items, Tab::Persona, Tab::Notes, Tab::Party, Tab::Dice, Tab::Settings];
     pub fn icon(self) -> &'static str {
         match self {
             Tab::Stats => "👤",
             Tab::Combat => "⚔",
             Tab::Spells => "✨",
             Tab::Items => "🎒",
-            Tab::Features => "📜",
             Tab::Notes => "📝",
             Tab::Persona => "🎭",
             Tab::Party => "🗺",
@@ -55,7 +53,7 @@ impl Tab {
     }
     /// Pages reached through the "More" button of the bottom bar.
     pub fn in_more(self) -> bool {
-        matches!(self, Tab::Dice | Tab::Features | Tab::Persona | Tab::Notes | Tab::Settings)
+        matches!(self, Tab::Dice | Tab::Party | Tab::Notes | Tab::Settings)
     }
 
     pub fn label(self) -> &'static str {
@@ -64,7 +62,6 @@ impl Tab {
             Tab::Combat => "Combat",
             Tab::Spells => "Spells",
             Tab::Items => "Items",
-            Tab::Features => "Features",
             Tab::Notes => "Notes",
             Tab::Persona => "Persona",
             Tab::Party => "Map",
