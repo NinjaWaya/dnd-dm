@@ -7,7 +7,7 @@ use crate::theme;
 use dnd_core::api::BuilderOptions;
 use dnd_core::model::ModOp;
 use dnd_core::sheet::ability_name;
-use dnd_core::{Feature, ABILITY_KEYS};
+use dnd_core::{Feature, Kind, ABILITY_KEYS};
 
 /// The lists the Browse page offers, in the order its buttons show them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,7 +100,12 @@ pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
         };
         // a new list starts at the top
         let id = egui::Id::new(("browse_scroll", app.browse_topic.map(|t| t.label())));
-        theme::page_scroll(ui, egui::ScrollArea::vertical().id_salt(id), 14, |ui| match app.browse_topic {
+        let mut area = egui::ScrollArea::vertical().id_salt(id);
+        // DND_PLAYER_SCROLL=<points> starts scrolled down (screenshots)
+        if let Some(y) = std::env::var("DND_PLAYER_SCROLL").ok().and_then(|v| v.parse::<f32>().ok()) {
+            area = area.vertical_scroll_offset(y);
+        }
+        theme::page_scroll(ui, area, 14, |ui| match app.browse_topic {
             None => menu(app, ui),
             Some(t) => list(app, ui, &opts, t),
         });
@@ -128,118 +133,168 @@ fn list(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, topic: To
     let q = app.browse_search.trim().to_lowercase();
     let hit = |name: &str| q.is_empty() || name.to_lowercase().contains(&q);
     ui.label(theme::muted("Tap a name to read about it.").small());
+    // options from one world only come last, and can be hidden
+    if !opts.settings.is_empty() {
+        let mut show = !app.browse_hide_settings;
+        if ui.checkbox(&mut show, "Show setting-specific options").changed() {
+            app.browse_hide_settings = !show;
+        }
+    }
+    let hide = app.browse_hide_settings;
+    // general entries first, then a group per setting (none while hidden):
+    // the setting's name (or "") and the entries' places in their list
+    let groups = |kind: Kind, items: Vec<(String, usize)>| -> Vec<(String, Vec<usize>)> {
+        crate::ui::by_setting(items, |(id, _)| opts.setting(kind, id).to_string())
+            .into_iter()
+            .filter(|(w, _)| w.is_empty() || !hide)
+            .map(|(w, v)| (w, v.into_iter().map(|(_, i)| i).collect()))
+            .collect()
+    };
     let mut shown = 0;
     match topic {
         Topic::Background => {
-            for b in opts.backgrounds.iter().filter(|b| hit(&b.name)) {
-                shown += 1;
-                let skills = names(&b.skill_proficiencies, |k| opts.rules.skill(k).map(|s| s.name.clone()));
-                let summary = if skills.is_empty() { String::new() } else { format!("skills: {skills}") };
-                entry(app, ui, &format!("bg:{}", b.id), &b.name, &summary, |ui| {
-                    para(ui, &b.description);
-                    fact(ui, "Tools", &b.tool_proficiencies.join(", "));
-                    let mut langs = b.languages.join(", ");
-                    if b.language_choices > 0 {
-                        let more = format!("{} of your choice", b.language_choices);
-                        langs = if langs.is_empty() { more } else { format!("{langs}, {more}") };
-                    }
-                    fact(ui, "Languages", &langs);
-                    fact(ui, "Equipment", &b.starting_equipment.join("; "));
-                    if let Some(f) = &b.feature {
-                        feature(ui, &format!("Feature: {}", f.name), &f.description);
-                    }
-                    for v in &b.variants {
-                        feature(ui, &format!("Variant: {}", v.name), &v.description);
-                    }
-                });
+            let items = opts.backgrounds.iter().enumerate().filter(|(_, b)| hit(&b.name)).map(|(i, b)| (b.id.clone(), i)).collect();
+            for (gi, (world, idx)) in groups(Kind::Background, items).into_iter().enumerate() {
+                if !world.is_empty() {
+                    crate::ui::setting_heading(ui, &world, gi == 1);
+                }
+                for b in idx.into_iter().map(|i| &opts.backgrounds[i]) {
+                    shown += 1;
+                    let skills = names(&b.skill_proficiencies, |k| opts.rules.skill(k).map(|s| s.name.clone()));
+                    let summary = if skills.is_empty() { String::new() } else { format!("skills: {skills}") };
+                    entry(app, ui, &format!("bg:{}", b.id), &b.name, &summary, |ui| {
+                        para(ui, &b.description);
+                        fact(ui, "Tools", &b.tool_proficiencies.join(", "));
+                        let mut langs = b.languages.join(", ");
+                        if b.language_choices > 0 {
+                            let more = format!("{} of your choice", b.language_choices);
+                            langs = if langs.is_empty() { more } else { format!("{langs}, {more}") };
+                        }
+                        fact(ui, "Languages", &langs);
+                        fact(ui, "Equipment", &b.starting_equipment.join("; "));
+                        if let Some(f) = &b.feature {
+                            feature(ui, &format!("Feature: {}", f.name), &f.description);
+                        }
+                        for v in &b.variants {
+                            feature(ui, &format!("Variant: {}", v.name), &v.description);
+                        }
+                    });
+                }
             }
         }
         Topic::Race => {
-            for s in opts.species.iter().filter(|s| hit(&s.name)) {
-                shown += 1;
-                let bonuses: Vec<String> = s
-                    .modifiers
-                    .iter()
-                    .filter_map(|m| {
-                        // "ability.con" (or a bare "con")
-                        let k = m.target.strip_prefix("ability.").unwrap_or(&m.target);
-                        (m.op == ModOp::Add && ABILITY_KEYS.contains(&k)).then(|| format!("{}{} {}", if m.value.starts_with('-') { "" } else { "+" }, m.value, ability_name(k)))
-                    })
-                    .collect();
-                let mut summary = bonuses.clone();
-                summary.push(format!("speed {} ft.", s.speed));
-                if s.darkvision > 0 {
-                    summary.push(format!("darkvision {} ft.", s.darkvision));
+            let items = opts.species.iter().enumerate().filter(|(_, s)| hit(&s.name)).map(|(i, s)| (s.id.clone(), i)).collect();
+            for (gi, (world, idx)) in groups(Kind::Species, items).into_iter().enumerate() {
+                if !world.is_empty() {
+                    crate::ui::setting_heading(ui, &world, gi == 1);
                 }
-                entry(app, ui, &format!("race:{}", s.id), &s.name, &summary.join(" · "), |ui| {
-                    para(ui, &s.description);
-                    fact(ui, "Ability bonuses", &bonuses.join(", "));
-                    fact(ui, "Size", &s.size);
-                    let other: Vec<String> = s.speeds.iter().map(|(k, v)| format!("{k} {v} ft.")).collect();
-                    fact(ui, "Other speeds", &other.join(", "));
-                    fact(ui, "Languages", &s.languages.join(", "));
-                    for t in &s.traits {
-                        feature(ui, &t.name, &t.description);
+                for s in idx.into_iter().map(|i| &opts.species[i]) {
+                    shown += 1;
+                    let bonuses: Vec<String> = s
+                        .modifiers
+                        .iter()
+                        .filter_map(|m| {
+                            // "ability.con" (or a bare "con")
+                            let k = m.target.strip_prefix("ability.").unwrap_or(&m.target);
+                            (m.op == ModOp::Add && ABILITY_KEYS.contains(&k)).then(|| format!("{}{} {}", if m.value.starts_with('-') { "" } else { "+" }, m.value, ability_name(k)))
+                        })
+                        .collect();
+                    let mut summary = bonuses.clone();
+                    summary.push(format!("speed {} ft.", s.speed));
+                    if s.darkvision > 0 {
+                        summary.push(format!("darkvision {} ft.", s.darkvision));
                     }
-                });
+                    entry(app, ui, &format!("race:{}", s.id), &s.name, &summary.join(" · "), |ui| {
+                        para(ui, &s.description);
+                        fact(ui, "Ability bonuses", &bonuses.join(", "));
+                        fact(ui, "Size", &s.size);
+                        let other: Vec<String> = s.speeds.iter().map(|(k, v)| format!("{k} {v} ft.")).collect();
+                        fact(ui, "Other speeds", &other.join(", "));
+                        fact(ui, "Languages", &s.languages.join(", "));
+                        for t in &s.traits {
+                            feature(ui, &t.name, &t.description);
+                        }
+                    });
+                }
             }
         }
         Topic::Class => {
-            for c in opts.classes.iter().filter(|c| hit(&c.name)) {
-                shown += 1;
-                let best = c.primary_abilities.iter().map(|a| ability_name(a)).collect::<Vec<_>>().join(" / ");
-                let mut summary = vec![format!("hit die d{}", c.hit_die)];
-                if !best.is_empty() {
-                    summary.push(format!("best with {best}"));
+            let items = opts.classes.iter().enumerate().filter(|(_, c)| hit(&c.name)).map(|(i, c)| (c.id.clone(), i)).collect();
+            for (gi, (world, idx)) in groups(Kind::Class, items).into_iter().enumerate() {
+                if !world.is_empty() {
+                    crate::ui::setting_heading(ui, &world, gi == 1);
                 }
-                if c.spellcasting.is_some() {
-                    summary.push("casts spells".into());
-                }
-                entry(app, ui, &format!("class:{}", c.id), &c.name, &summary.join(" · "), |ui| {
-                    para(ui, &c.description);
-                    fact(ui, "Saving throws", &c.saving_throws.iter().map(|a| ability_name(a)).collect::<Vec<_>>().join(", "));
-                    fact(ui, "Armor", &c.armor_proficiencies.join(", "));
-                    fact(ui, "Weapons", &c.weapon_proficiencies.join(", "));
-                    fact(ui, "Tools", &c.tool_proficiencies.join(", "));
-                    if c.skill_choices.count > 0 {
-                        let from = names(&c.skill_choices.from, |k| opts.rules.skill(k).map(|s| s.name.clone()));
-                        fact(ui, "Skills", &format!("choose {} from {}", c.skill_choices.count, if from.is_empty() { "any".into() } else { from }));
+                for c in idx.into_iter().map(|i| &opts.classes[i]) {
+                    shown += 1;
+                    let best = c.primary_abilities.iter().map(|a| ability_name(a)).collect::<Vec<_>>().join(" / ");
+                    let mut summary = vec![format!("hit die d{}", c.hit_die)];
+                    if !best.is_empty() {
+                        summary.push(format!("best with {best}"));
                     }
-                    if let Some(sc) = &c.spellcasting {
-                        fact(ui, "Spellcasting", &format!("with {}", ability_name(&sc.ability)));
+                    if c.spellcasting.is_some() {
+                        summary.push("casts spells".into());
                     }
-                    fact(ui, "Equipment", &c.starting_equipment.join("; "));
-                    let mut feats: Vec<&Feature> = c.features.iter().collect();
-                    feats.sort_by_key(|f| f.level);
-                    if !feats.is_empty() {
-                        sub_heading(ui, "Features by level");
-                    }
-                    for f in feats {
-                        feature(ui, &format!("Level {} · {}", f.level, f.name), &f.description);
-                    }
-                    let subs: Vec<_> = opts.subclasses.iter().filter(|s| s.class == c.id).collect();
-                    if !subs.is_empty() {
-                        let label = if c.subclass_label.is_empty() { "Subclasses".to_string() } else { c.subclass_label.clone() };
-                        sub_heading(ui, &format!("{label} (chosen at level {})", c.subclass_level.max(1)));
-                        for s in subs {
-                            ui.label(egui::RichText::new(&s.name).strong());
-                            para(ui, &s.description);
-                            for f in &s.features {
-                                feature(ui, &format!("Level {} · {}", f.level, f.name), &f.description);
+                    entry(app, ui, &format!("class:{}", c.id), &c.name, &summary.join(" · "), |ui| {
+                        para(ui, &c.description);
+                        fact(ui, "Saving throws", &c.saving_throws.iter().map(|a| ability_name(a)).collect::<Vec<_>>().join(", "));
+                        fact(ui, "Armor", &c.armor_proficiencies.join(", "));
+                        fact(ui, "Weapons", &c.weapon_proficiencies.join(", "));
+                        fact(ui, "Tools", &c.tool_proficiencies.join(", "));
+                        if c.skill_choices.count > 0 {
+                            let from = names(&c.skill_choices.from, |k| opts.rules.skill(k).map(|s| s.name.clone()));
+                            fact(ui, "Skills", &format!("choose {} from {}", c.skill_choices.count, if from.is_empty() { "any".into() } else { from }));
+                        }
+                        if let Some(sc) = &c.spellcasting {
+                            fact(ui, "Spellcasting", &format!("with {}", ability_name(&sc.ability)));
+                        }
+                        fact(ui, "Equipment", &c.starting_equipment.join("; "));
+                        let mut feats: Vec<&Feature> = c.features.iter().collect();
+                        feats.sort_by_key(|f| f.level);
+                        if !feats.is_empty() {
+                            sub_heading(ui, "Features by level");
+                        }
+                        for f in feats {
+                            feature(ui, &format!("Level {} · {}", f.level, f.name), &f.description);
+                        }
+                        let subs: Vec<_> = opts.subclasses.iter().filter(|s| s.class == c.id).collect();
+                        if !subs.is_empty() {
+                            let label = if c.subclass_label.is_empty() { "Subclasses".to_string() } else { c.subclass_label.clone() };
+                            sub_heading(ui, &format!("{label} (chosen at level {})", c.subclass_level.max(1)));
+                            let sub_groups = crate::ui::by_setting(subs, |s| opts.setting(Kind::Subclass, &s.id).to_string());
+                            for (gi, (world, list)) in sub_groups.into_iter().enumerate().filter(|(_, (w, _))| w.is_empty() || !hide) {
+                                if !world.is_empty() {
+                                    crate::ui::setting_heading(ui, &world, gi == 1);
+                                }
+                                for s in list {
+                                    // each subclass starts with a rule and its name, large and orange
+                                    ui.add_space(6.0);
+                                    ui.separator();
+                                    ui.label(egui::RichText::new(&s.name).strong().size(18.0).color(theme::ORANGE));
+                                    para(ui, &s.description);
+                                    for f in &s.features {
+                                        feature(ui, &format!("Level {} · {}", f.level, f.name), &f.description);
+                                    }
+                                }
                             }
                         }
-                    }
-                });
+                    });
+                }
             }
         }
         Topic::Feats => {
-            for f in opts.feats.iter().filter(|f| !dnd_core::builder::is_option_feat(f) && hit(&f.name)) {
-                shown += 1;
-                let summary = if f.prerequisite.is_empty() { String::new() } else { format!("needs {}", f.prerequisite) };
-                entry(app, ui, &format!("feat:{}", f.id), &f.name, &summary, |ui| {
-                    fact(ui, "Prerequisite", &f.prerequisite);
-                    para(ui, &f.description);
-                });
+            let items = opts.feats.iter().enumerate().filter(|(_, f)| !dnd_core::builder::is_option_feat(f) && hit(&f.name)).map(|(i, f)| (f.id.clone(), i)).collect();
+            for (gi, (world, idx)) in groups(Kind::Feat, items).into_iter().enumerate() {
+                if !world.is_empty() {
+                    crate::ui::setting_heading(ui, &world, gi == 1);
+                }
+                for f in idx.into_iter().map(|i| &opts.feats[i]) {
+                    shown += 1;
+                    let summary = if f.prerequisite.is_empty() { String::new() } else { format!("needs {}", f.prerequisite) };
+                    entry(app, ui, &format!("feat:{}", f.id), &f.name, &summary, |ui| {
+                        fact(ui, "Prerequisite", &f.prerequisite);
+                        para(ui, &f.description);
+                    });
+                }
             }
         }
         Topic::Spells => {
@@ -274,7 +329,7 @@ fn list(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, topic: To
             let mut spells: Vec<_> = opts
                 .spells
                 .iter()
-                .filter(|s| hit(&s.name) && (class.is_empty() || s.classes.contains(&class)) && level.map(|l| s.level == l).unwrap_or(true))
+                .filter(|s| hit(&s.name) && (class.is_empty() || s.classes.contains(&class)) && level.map(|l| s.level == l).unwrap_or(true) && !(hide && !opts.setting(Kind::Spell, &s.id).is_empty()))
                 .collect();
             spells.sort_by(|a, b| a.level.cmp(&b.level).then(a.name.cmp(&b.name)));
             let mut last = u32::MAX;
@@ -294,6 +349,10 @@ fn list(app: &mut PlayerApp, ui: &mut egui::Ui, opts: &BuilderOptions, topic: To
                 }
                 if s.ritual {
                     summary.push("ritual".into());
+                }
+                let world = opts.setting(Kind::Spell, &s.id);
+                if !world.is_empty() {
+                    summary.push(world.to_string());
                 }
                 let who = names(&s.classes, |k| opts.classes.iter().find(|c| c.id == *k).map(|c| c.name.clone()));
                 entry(app, ui, &format!("spell:{}", s.id), &s.name, &summary.join(" · "), |ui| {
@@ -342,6 +401,8 @@ fn entry(app: &mut PlayerApp, ui: &mut egui::Ui, key: &str, name: &str, summary:
             body(ui);
         }
     });
+    // a card just opened low on the page scrolls up into view
+    crate::ui::reveal_if_asked(ui, card_id(key), r.response.rect);
     // the whole card, frame and padding included, on top of what it holds
     let card = ui.interact(r.response.rect, card_id(key), egui::Sense::click());
     if card.hovered() {
@@ -352,6 +413,7 @@ fn entry(app: &mut PlayerApp, ui: &mut egui::Ui, key: &str, name: &str, summary:
             app.browse_open.remove(key);
         } else {
             app.browse_open.insert(key.to_string());
+            crate::ui::reveal_next(ui, card_id(key));
         }
     }
 }

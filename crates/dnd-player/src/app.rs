@@ -157,6 +157,8 @@ pub struct PlayerApp {
     /// the entries opened and the class the spell list is narrowed to.
     pub browse_topic: Option<crate::ui::browse::Topic>,
     pub browse_search: String,
+    /// Browse hides options from one world only (Spelljammer, Ravnica...).
+    pub browse_hide_settings: bool,
     pub browse_open: std::collections::BTreeSet<String>,
     pub browse_class: String,
     /// Spell level the Browse spell list is narrowed to (None: all levels).
@@ -320,6 +322,7 @@ impl PlayerApp {
             browsing: false,
             browse_topic: None,
             browse_search: String::new(),
+            browse_hide_settings: false,
             browse_open: Default::default(),
             browse_class: String::new(),
             browse_level: None,

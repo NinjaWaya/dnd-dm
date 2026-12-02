@@ -222,6 +222,18 @@ pub struct BuilderOptions {
     /// Visible items in full, so the player app can explain them.
     #[serde(default)]
     pub item_entries: Vec<Item>,
+    /// The setting of each setting-specific entry ("Spelljammer"...), keyed
+    /// "species:giff", "feats:strixhaven_initiate" (the kind's folder name,
+    /// then the id). The apps group these after the general options.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub settings: BTreeMap<String, String>,
+}
+
+impl BuilderOptions {
+    /// The setting an entry belongs to, or "" for general content.
+    pub fn setting(&self, kind: crate::model::Kind, id: &str) -> &str {
+        self.settings.get(&format!("{}:{id}", kind.folder())).map(String::as_str).unwrap_or("")
+    }
 }
 
 /// A player asking for something to be rolled where the whole table sees it.

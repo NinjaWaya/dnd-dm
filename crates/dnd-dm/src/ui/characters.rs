@@ -44,12 +44,15 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
         ui.label(egui::RichText::new("Characters").strong());
         let list: Vec<(String, String, String)> = {
             let w = app.world.read().unwrap();
+            let off = &w.campaign.settings.excluded_packs;
             w.campaign
                 .characters
                 .iter()
                 .map(|c| {
                     let s = derive(c, &w.library);
-                    (c.id.clone(), c.name.clone(), format!("{} · L{}", s.class_line, s.level))
+                    // a mark for a character using content this campaign leaves out
+                    let mark = if requirements::from_excluded_packs(&w.library, c, off).is_empty() { "" } else { "  ⚠" };
+                    (c.id.clone(), format!("{}{mark}", c.name), format!("{} · L{}", s.class_line, s.level))
                 })
                 .collect()
         };
@@ -172,13 +175,14 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
         let mut w = world.write().unwrap();
         let w = &mut *w;
         let lib = &w.library;
+        let off = w.campaign.settings.excluded_packs.clone();
         let Some(ch) = w.campaign.characters.iter_mut().find(|c| c.id == id) else {
             app.characters.selected = None;
             return;
         };
         let before = ch.clone();
         crate::ui::theme::edge_scroll(ui, egui::ScrollArea::vertical(), |ui| match app.characters.tab {
-            Tab::Build => build_tab(ui, ch, lib, &mut app.characters),
+            Tab::Build => build_tab(ui, ch, lib, &off, &mut app.characters),
             Tab::Sheet => sheet_tab(ui, ch, lib, &mut app.characters),
             Tab::Inventory => inventory_tab(ui, ch, lib, &mut app.characters),
             Tab::Spells => spells_tab(ui, ch, lib, &mut app.characters),
@@ -192,7 +196,7 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
     });
 }
 
-fn build_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, st: &mut CharState) {
+fn build_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, off: &[String], st: &mut CharState) {
     // rule checks: the DM may give anything, but sees what breaks the rules
     let rules_sheet = derive(ch, lib);
     let problems = requirements::check_with(lib, ch, &rules_sheet);
@@ -212,6 +216,19 @@ fn build_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, st: &mut Char
             for p in &problems {
                 ui.label(egui::RichText::new(format!("- {}", p.message)).color(BAD));
             }
+        });
+    }
+    // content from packs this campaign leaves out (players may still build with them)
+    let outside = requirements::from_excluded_packs(lib, ch, off);
+    if !outside.is_empty() {
+        let orange = crate::ui::theme::ORANGE;
+        egui::Frame::new().stroke(egui::Stroke::new(1.5_f32, orange)).corner_radius(crate::ui::theme::R_CTRL).inner_margin(8.0).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(egui::RichText::new(format!("⚠ {} thing(s) come from packs this campaign leaves out:", outside.len())).color(orange).strong());
+            for line in &outside {
+                ui.label(egui::RichText::new(format!("- {line}")).color(orange));
+            }
+            ui.label(egui::RichText::new("Turn packs on or off on the Campaign screen.").weak().small());
         });
     }
     heading(ui, "Identity");

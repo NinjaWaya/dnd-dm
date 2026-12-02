@@ -12,3 +12,6 @@
 /crates/dnd-player/android/.gradle/
 /crates/dnd-player/android/local.properties
 /dist/
+# source books and notes kept beside the code (PDFs, Word documents)
+/*.pdf
+/*.docx

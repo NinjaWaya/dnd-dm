@@ -80,6 +80,50 @@ pub fn portrait_card(app: &mut crate::PlayerApp, ui: &mut egui::Ui, who: &crate:
 
 /// A card with `id` was just opened: on the next frame [`reveal_if_asked`]
 /// scrolls it into view (a card near the bottom would open out of sight).
+/// Options from one world only (Spelljammer, Ravnica...) are a little dimmer
+/// than the general ones.
+pub const SETTING_TEXT: egui::Color32 = egui::Color32::from_rgb(200, 200, 206);
+
+/// Split a list into the general options (first, in their order) and one
+/// group per setting (A to Z), for lists that show setting-specific options
+/// after the rest. The general group's setting is "".
+pub fn by_setting<T>(items: impl IntoIterator<Item = T>, setting: impl Fn(&T) -> String) -> Vec<(String, Vec<T>)> {
+    let mut general = Vec::new();
+    let mut groups: std::collections::BTreeMap<String, Vec<T>> = Default::default();
+    for it in items {
+        let s = setting(&it);
+        if s.is_empty() {
+            general.push(it);
+        } else {
+            groups.entry(s).or_default().push(it);
+        }
+    }
+    let mut out = vec![(String::new(), general)];
+    out.extend(groups);
+    out
+}
+
+/// The heading over a setting's group; the first one also gets the
+/// "Setting-specific" divider that separates them from the general options.
+pub fn setting_heading(ui: &mut egui::Ui, setting: &str, first: bool) {
+    use crate::theme;
+    if first {
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            let w = ((ui.available_width() - 130.0) / 2.0).max(12.0);
+            let line = |ui: &mut egui::Ui| {
+                let (r, _) = ui.allocate_exact_size(egui::vec2(w, 12.0), egui::Sense::hover());
+                ui.painter().hline(r.x_range(), r.center().y, egui::Stroke::new(1.0_f32, theme::LINE));
+            };
+            line(ui);
+            ui.label(theme::muted("Setting-specific").small());
+            line(ui);
+        });
+    }
+    ui.add_space(2.0);
+    ui.label(egui::RichText::new(setting).color(theme::ORANGE).strong().size(14.0));
+}
+
 pub fn reveal_next(ui: &egui::Ui, id: egui::Id) {
     ui.data_mut(|d| d.insert_temp(id.with("reveal"), true));
 }

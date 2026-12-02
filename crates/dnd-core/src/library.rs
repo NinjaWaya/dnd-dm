@@ -33,8 +33,21 @@ pub struct PackInfo {
     pub description: String,
     #[serde(default)]
     pub license: String,
+    /// The world its entries belong to ("Spelljammer", "Ravnica"...). The
+    /// apps list setting-specific options after the general ones, grouped by
+    /// setting. Empty for general content.
+    #[serde(default)]
+    pub setting: String,
     #[serde(skip)]
     pub path: PathBuf,
+    /// Stable key, as campaigns name it: the top folder's name ("homebrew"),
+    /// or that and the path below it ("homebrew/XGE") for a pack inside a pack.
+    #[serde(skip)]
+    pub id: String,
+    /// A folder with its own `pack.toml` inside another pack: loaded as part
+    /// of that pack, and listed so a campaign can leave it out.
+    #[serde(skip)]
+    pub nested: bool,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -52,6 +65,8 @@ pub struct Library {
     pub sources: BTreeMap<(Kind, String), PathBuf>,
     pub packs: Vec<PackInfo>,
     pub warnings: Vec<String>,
+    /// The setting of each setting-specific entry (see [`PackInfo::setting`]).
+    pub settings: BTreeMap<(Kind, String), String>,
 }
 
 #[derive(Deserialize)]
@@ -89,6 +104,8 @@ impl Library {
             info.name = dir.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "pack".into());
         }
         info.path = dir.to_path_buf();
+        info.id = dir.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "pack".into());
+        let root_id = info.id.clone();
         let rules_file = dir.join("rules.toml");
         if rules_file.is_file() {
             let text = std::fs::read_to_string(&rules_file)?;
@@ -96,8 +113,92 @@ impl Library {
         }
         self.walk(dir, None)?;
         self.packs.push(info);
+        self.find_nested(&root_id, dir, dir);
+        self.note_settings(dir);
         self.link_class_lists();
         Ok(())
+    }
+
+    /// Content loaded from files under `dir` with [`Library::load_file`]
+    /// (the player app's own homebrew): note the setting each entry's
+    /// `pack.toml` gives it, like [`Library::load_pack`] does.
+    pub fn settings_from_folder(&mut self, dir: &Path) {
+        let mut info = PackInfo::default();
+        if let Ok(t) = std::fs::read_to_string(dir.join("pack.toml")) {
+            info = toml::from_str(&t).unwrap_or_default();
+        }
+        info.id = "local".into();
+        info.path = dir.to_path_buf();
+        self.packs.push(info);
+        self.find_nested("local", dir, dir);
+        self.note_settings(dir);
+    }
+
+    /// Set (or clear) the setting of every entry whose file is under `dir`.
+    fn note_settings(&mut self, dir: &Path) {
+        let under: Vec<((Kind, String), PathBuf)> = self.sources.iter().filter(|(_, p)| p.starts_with(dir)).map(|(k, p)| (k.clone(), p.clone())).collect();
+        for (key, src) in under {
+            // the innermost pack holding the file that names a setting
+            let setting = self.packs.iter().filter(|p| !p.setting.trim().is_empty() && src.starts_with(&p.path)).max_by_key(|p| p.path.components().count()).map(|p| p.setting.trim().to_string());
+            match setting {
+                Some(s) => self.settings.insert(key, s),
+                None => self.settings.remove(&key),
+            };
+        }
+    }
+
+    /// The setting an entry belongs to, or "" for general content.
+    pub fn setting_of(&self, kind: Kind, id: &str) -> &str {
+        self.settings.get(&(kind, id.to_string())).map(String::as_str).unwrap_or("")
+    }
+
+    /// List the folders inside a pack that have a `pack.toml` of their own
+    /// (homebrew/XGE...). Their entries were loaded with the pack already.
+    fn find_nested(&mut self, root_id: &str, root: &Path, dir: &Path) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        let mut subs: Vec<PathBuf> = rd.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.is_dir()).collect();
+        subs.sort();
+        for sub in subs {
+            let name = sub.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+            if name.starts_with('.') || name.starts_with('_') {
+                continue;
+            }
+            let file = sub.join("pack.toml");
+            if file.is_file() {
+                let mut info: PackInfo = match std::fs::read_to_string(&file).map_err(anyhow::Error::from).and_then(|t| toml::from_str(&t).map_err(anyhow::Error::from)) {
+                    Ok(i) => i,
+                    Err(e) => {
+                        self.warnings.push(format!("{}: {e:#}", file.display()));
+                        PackInfo::default()
+                    }
+                };
+                if info.name.is_empty() {
+                    info.name = name.clone();
+                }
+                let rel: Vec<String> = sub.strip_prefix(root).unwrap_or(&sub).components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect();
+                info.id = format!("{root_id}/{}", rel.join("/"));
+                info.path = sub.clone();
+                info.nested = true;
+                self.packs.push(info);
+            }
+            self.find_nested(root_id, root, &sub);
+        }
+    }
+
+    /// The pack an entry came from: the innermost one holding its file.
+    pub fn pack_of(&self, kind: Kind, id: &str) -> Option<&PackInfo> {
+        let src = self.sources.get(&(kind, id.to_string()))?;
+        self.packs.iter().filter(|p| src.starts_with(&p.path)).max_by_key(|p| p.path.components().count())
+    }
+
+    /// Is this entry from one of the packs named in `off` (a pack inside an
+    /// excluded pack is excluded with it)? Returns that pack.
+    pub fn excluded_pack(&self, kind: Kind, id: &str, off: &[String]) -> Option<&PackInfo> {
+        if off.is_empty() {
+            return None;
+        }
+        let p = self.pack_of(kind, id)?;
+        off.iter().any(|o| p.id == *o || p.id.starts_with(&format!("{o}/"))).then_some(p)
     }
 
     /// Put every class (or subclass) with a `[spellcasting] list` on the

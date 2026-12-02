@@ -33,6 +33,24 @@ You rarely need to touch these files by hand: the **Content** tab edits every
 field with forms and writes the TOML for you. Edits to base content are saved
 as overrides in `homebrew/`; base files are never changed.
 
+## Packs
+
+A pack is a folder of content (`content/`, `homebrew/`). A `pack.toml` in it
+names it, and a folder inside a pack with its own `pack.toml`
+(`homebrew/XGE/pack.toml`) is a pack too, which a campaign can switch off on
+the Campaign screen:
+
+```toml
+name = "Strixhaven: A Curriculum of Chaos"
+description = "Options for a game at the magic university."
+setting = "Strixhaven"   # optional: only for one world
+```
+
+`setting` marks everything in the pack as belonging to one world. The apps
+list those options after the general ones, under a "Setting-specific" heading
+and grouped by setting, so they don't crowd the everyday choices. Leave it
+out for content that fits any game.
+
 ## Formulas
 
 Any `value`, `condition`, `uses`, `prepared`, `damage` or `hp_formula` string

@@ -622,3 +622,59 @@ fn the_dead_stay_dead_until_magic_brings_them_back() {
     assert!(!bo.is_dead() && bo.hp.current == 1);
     assert!(w.rest("bo", true).is_ok(), "alive again, so resting works");
 }
+
+#[test]
+fn a_campaign_can_leave_out_a_pack_inside_a_pack() {
+    // homebrew/ with a book inside it that has its own pack.toml
+    let root = std::env::temp_dir().join(format!("dnd-packs-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let hb = root.join("homebrew");
+    std::fs::create_dir_all(hb.join("BOOK/feats")).unwrap();
+    std::fs::create_dir_all(hb.join("feats")).unwrap();
+    std::fs::write(hb.join("pack.toml"), "name = \"Homebrew\"\n").unwrap();
+    std::fs::write(hb.join("BOOK/pack.toml"), "name = \"A Book\"\n").unwrap();
+    std::fs::write(hb.join("BOOK/feats/lucky_star.toml"), "id = \"lucky_star\"\nname = \"Lucky Star\"\ndescription = \"x\"\n").unwrap();
+    std::fs::write(hb.join("feats/own_feat.toml"), "id = \"own_feat\"\nname = \"Own Feat\"\ndescription = \"x\"\n").unwrap();
+    let lib = Library::load_packs(&[content_dir(), hb.clone()]);
+    let _ = std::fs::remove_dir_all(&root);
+
+    let ids: Vec<&str> = lib.packs.iter().map(|p| p.id.as_str()).collect();
+    assert_eq!(ids, ["content", "homebrew", "homebrew/BOOK"]);
+    assert!(lib.packs[2].nested && !lib.packs[1].nested);
+    assert_eq!(lib.pack_of(Kind::Feat, "lucky_star").map(|p| p.name.as_str()), Some("A Book"));
+    assert_eq!(lib.pack_of(Kind::Feat, "own_feat").map(|p| p.id.as_str()), Some("homebrew"));
+
+    let mut ch = Character::new("a", "A");
+    ch.species = "human".into();
+    ch.feats = vec!["lucky_star".into(), "own_feat".into()];
+    let flag = |off: &[&str]| dnd_core::requirements::from_excluded_packs(&lib, &ch, &off.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+    assert!(flag(&[]).is_empty());
+    assert_eq!(flag(&["homebrew/BOOK"]), ["Feat: Lucky Star (A Book)"]);
+    // leaving out the outer pack leaves out the book inside it too
+    assert_eq!(flag(&["homebrew"]).len(), 2);
+    assert_eq!(flag(&["content"]), [format!("Race: Human ({})", lib.packs[0].name)]);
+}
+
+#[test]
+fn a_packs_setting_reaches_the_player_app_with_its_entries() {
+    let root = std::env::temp_dir().join(format!("dnd-settings-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let hb = root.join("homebrew");
+    std::fs::create_dir_all(hb.join("SPACE/species")).unwrap();
+    std::fs::create_dir_all(hb.join("SPACE/feats")).unwrap();
+    std::fs::write(hb.join("SPACE/pack.toml"), "name = \"Space book\"\nsetting = \"Spelljammer\"\n").unwrap();
+    std::fs::write(hb.join("SPACE/species/giff.toml"), "id = \"giff\"\nname = \"Giff\"\n").unwrap();
+    std::fs::write(hb.join("SPACE/feats/secret.toml"), "id = \"secret\"\nname = \"Secret\"\nhidden = true\n").unwrap();
+    let lib = Library::load_packs(&[content_dir(), hb.clone()]);
+    let _ = std::fs::remove_dir_all(&root);
+
+    assert_eq!(lib.setting_of(Kind::Species, "giff"), "Spelljammer");
+    assert_eq!(lib.setting_of(Kind::Species, "human"), "");
+    let opts = dnd_core::builder::builder_options(&lib, 1);
+    assert_eq!(opts.setting(Kind::Species, "giff"), "Spelljammer");
+    // a hidden entry's id never goes to players
+    assert!(!opts.settings.keys().any(|k| k.contains("secret")), "{:?}", opts.settings);
+    // the phone rebuilds a library from the options it was sent, settings and all
+    let back = dnd_core::builder::library_from_options(&opts);
+    assert_eq!(back.setting_of(Kind::Species, "giff"), "Spelljammer");
+}

@@ -27,6 +27,8 @@ pub fn builder_options(lib: &Library, start_level: u32) -> BuilderOptions {
         start_level: start_level.clamp(1, 20),
         spells: lib.spells.values().filter(|s| !s.hidden).cloned().collect(),
         item_entries: lib.items.values().filter(|i| !i.hidden).cloned().collect(),
+        // only for entries players may see: a hidden entry's id stays with the DM
+        settings: lib.settings.iter().filter(|((k, id), _)| *k != Kind::Creature && lib.get(*k, id).map(|e| !e.hidden()).unwrap_or(false)).map(|((k, id), s)| (format!("{}:{id}", k.folder()), s.clone())).collect(),
     }
 }
 
@@ -294,6 +296,11 @@ pub fn library_from_options(o: &BuilderOptions) -> Library {
     }
     for i in &o.item_entries {
         lib.insert(Entry::Item(i.clone()), None);
+    }
+    for (key, s) in &o.settings {
+        if let Some((kind, id)) = key.split_once(':').and_then(|(k, id)| Kind::from_folder(k).map(|k| (k, id))) {
+            lib.settings.insert((kind, id.to_string()), s.clone());
+        }
     }
     lib
 }

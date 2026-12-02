@@ -737,6 +737,26 @@ fn tab_strip(app: &mut PlayerApp, ui: &mut egui::Ui) {
     }
 }
 
+/// [`chips`] with the setting-specific options after the general ones, a
+/// row per setting under its name.
+fn chips_by_setting(ui: &mut egui::Ui, current: &mut String, options: &[(String, String)], setting: &dyn Fn(&str) -> String) -> bool {
+    let mut changed = false;
+    for (gi, (world, list)) in crate::ui::by_setting(options.iter().cloned(), |(id, _)| setting(id)).into_iter().enumerate() {
+        if !world.is_empty() {
+            crate::ui::setting_heading(ui, &world, gi == 1);
+        }
+        changed |= chips(ui, current, &list);
+    }
+    changed
+}
+
+/// Under a pick from one world only: which world ("Spelljammer setting").
+fn setting_tag(ui: &mut egui::Ui, setting: &str) {
+    if !setting.is_empty() {
+        ui.label(theme::accent(format!("{setting} setting")).small());
+    }
+}
+
 /// A row of tappable choices; returns true when the selection changed.
 fn chips(ui: &mut egui::Ui, current: &mut String, options: &[(String, String)]) -> bool {
     let mut changed = false;
@@ -750,6 +770,56 @@ fn chips(ui: &mut egui::Ui, current: &mut String, options: &[(String, String)]) 
         }
     });
     changed
+}
+
+/// Choices with more options than this get drop-downs instead of buttons.
+const LONG_LIST: usize = 12;
+
+/// A drop-down list for long lists (races, backgrounds, feats): (id, name,
+/// what it still needs, when the character doesn't qualify yet; shown in
+/// red). Returns the id tapped in the list, if any; `prompt` is shown while
+/// nothing is picked. `setting` gives an id's setting ("Spelljammer"; "" for
+/// general options): those come last, under a heading per setting.
+fn dropdown(ui: &mut egui::Ui, salt: impl std::hash::Hash, current: &str, prompt: &str, options: &[(String, String, Option<String>)], setting: &dyn Fn(&str) -> String) -> Option<String> {
+    let shown = options.iter().find(|(id, _, _)| id == current).map(|(_, n, _)| n.clone()).unwrap_or_else(|| prompt.to_string());
+    let mut tapped = None;
+    ui.spacing_mut().interact_size.y = ui.spacing().interact_size.y.max(36.0);
+    let groups = crate::ui::by_setting(options.iter(), |(id, _, _)| setting(id));
+    egui::ComboBox::from_id_salt(salt)
+        .selected_text(egui::RichText::new(shown).size(16.0))
+        .width(ui.available_width().min(420.0))
+        .height(460.0)
+        .show_ui(ui, |ui| {
+            ui.spacing_mut().button_padding = egui::vec2(10.0, 8.0);
+            for (gi, (world, list)) in groups.iter().enumerate() {
+                if !world.is_empty() {
+                    crate::ui::setting_heading(ui, world, gi == 1);
+                }
+                for (id, name, why) in list {
+                    let text = match why {
+                        Some(_) => egui::RichText::new(format!("{name}  ✗")).size(16.0).color(theme::BAD),
+                        None if !world.is_empty() => egui::RichText::new(name).size(16.0).color(crate::ui::SETTING_TEXT),
+                        None => egui::RichText::new(name).size(16.0),
+                    };
+                    if ui.selectable_label(id == current, text).clicked() {
+                        tapped = Some(id.clone());
+                    }
+                }
+            }
+        });
+    tapped
+}
+
+/// [`dropdown`] for a list where nothing is locked; true when the pick changed.
+fn dropdown_pick(ui: &mut egui::Ui, salt: impl std::hash::Hash, current: &mut String, prompt: &str, options: &[(String, String)], setting: &dyn Fn(&str) -> String) -> bool {
+    let options: Vec<(String, String, Option<String>)> = options.iter().map(|(i, n)| (i.clone(), n.clone(), None)).collect();
+    match dropdown(ui, salt, current, prompt, &options, setting) {
+        Some(id) if id != *current => {
+            *current = id;
+            true
+        }
+        _ => false,
+    }
 }
 
 fn text_area(ui: &mut egui::Ui, label: &str, hint: &str, value: &mut String) {
@@ -839,7 +909,8 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
     let ui = sect(page, &mut hidden, tab == CreateTab::Race);
     theme::section(ui, "Race");
     let list: Vec<(String, String)> = opts.species.iter().map(|s| (s.id.clone(), s.name.clone())).collect();
-    chips(ui, &mut app.draft.species, &list);
+    dropdown_pick(ui, "race_pick", &mut app.draft.species, "Choose a race…", &list, &|id| opts.setting(dnd_core::Kind::Species, id).to_string());
+    setting_tag(ui, opts.setting(dnd_core::Kind::Species, &app.draft.species));
     if let Some(s) = opts.species.iter().find(|s| s.id == app.draft.species) {
         theme::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -879,7 +950,7 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
     theme::section(ui, "Class");
     let list: Vec<(String, String)> = opts.classes.iter().map(|c| (c.id.clone(), c.name.clone())).collect();
     let mut class_id = app.draft.classes.first().map(|c| c.class.clone()).unwrap_or_default();
-    if chips(ui, &mut class_id, &list) {
+    if chips_by_setting(ui, &mut class_id, &list, &|id| opts.setting(dnd_core::Kind::Class, id).to_string()) {
         // a new first class: its own levels, subclass, improvements and gear start over
         let lvl = app.draft.classes.first().map(|c| c.level).filter(|l| *l > 0).unwrap_or(level);
         if app.draft.classes.is_empty() {
@@ -939,7 +1010,7 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
         if !subs.is_empty() {
             theme::section_help(ui, if c.subclass_label.is_empty() { "Subclass" } else { &c.subclass_label }, "subclass");
             let list: Vec<(String, String)> = subs.iter().map(|s| (s.id.clone(), s.name.clone())).collect();
-            chips(ui, &mut sub, &list);
+            chips_by_setting(ui, &mut sub, &list, &|id| opts.setting(dnd_core::Kind::Subclass, id).to_string());
             // what each choice is, before you pick one
             if sub.is_empty() {
                 ui.horizontal_wrapped(|ui| {
@@ -1074,7 +1145,7 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
                 if !subs2.is_empty() {
                     theme::section(ui, &format!("{} {}", c2.name, if c2.subclass_label.is_empty() { "subclass" } else { &c2.subclass_label }));
                     let list: Vec<(String, String)> = subs2.iter().map(|s| (s.id.clone(), s.name.clone())).collect();
-                    chips(ui, &mut sub2, &list);
+                    chips_by_setting(ui, &mut sub2, &list, &|id| opts.setting(dnd_core::Kind::Subclass, id).to_string());
                     if let Some(s) = subs2.iter().find(|s| s.id == sub2) {
                         theme::card().show(ui, |ui| {
                             ui.set_width(ui.available_width());
@@ -1118,9 +1189,10 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
     if !app.draft.background.is_empty() && !opts.backgrounds.iter().any(|b| b.id == app.draft.background) {
         app.draft.background.clear();
     }
-    if chips(ui, &mut app.draft.background, &list) {
+    if dropdown_pick(ui, "background_pick", &mut app.draft.background, "None", &list, &|id| opts.setting(dnd_core::Kind::Background, id).to_string()) {
         set_gear_choices(&mut app.draft, &[]);
     }
+    setting_tag(ui, opts.setting(dnd_core::Kind::Background, &app.draft.background));
     let background = opts.backgrounds.iter().find(|b| b.id == app.draft.background);
     if let Some(b) = background {
         theme::card().show(ui, |ui| {
@@ -1203,32 +1275,66 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
                     ui.label(theme::muted(&f.description).small());
                 }
                 let note_id = egui::Id::new(("rule_note", &f.name));
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().button_padding = egui::vec2(12.0, 8.0);
-                    for o in &options {
-                        let on = picked.contains(&o.id);
-                        let full = picked.len() as u32 >= f.picks;
-                        let why = dnd_core::requirements::feat_failure(&renv, o);
-                        let r = ui.add_enabled(on || !full, egui::Button::new(egui::RichText::new(&o.name).size(15.0)).selected(on));
-                        if why.is_some() {
-                            theme::red_outline(ui, r.rect);
-                        }
-                        if r.clicked() {
-                            if on {
-                                picked.retain(|p| p != &o.id);
-                            } else if why.is_none() || free {
-                                picked.push(o.id.clone());
-                            } else if let Some(w) = &why {
-                                // locked: say why instead of picking it
-                                ui.ctx().data_mut(|d| d.insert_temp(note_id, w.clone()));
+                if options.len() > LONG_LIST {
+                    // a long list (feats): one drop-down per pick
+                    for slot in 0..f.picks as usize {
+                        let cur = picked.get(slot).cloned().unwrap_or_default();
+                        let mut list: Vec<(String, String, Option<String>)> = vec![(String::new(), "— none yet —".to_string(), None)];
+                        list.extend(options.iter().filter(|o| o.id == cur || !picked.contains(&o.id)).map(|o| (o.id.clone(), o.name.clone(), dnd_core::requirements::feat_failure(&renv, o))));
+                        let tapped = dropdown(ui, ("choice_pick", &f.name, slot), &cur, "Choose…", &list, &|id| opts.setting(dnd_core::Kind::Feat, id).to_string());
+                        if let Some((new, _, why)) = tapped.and_then(|t| list.iter().find(|(i, _, _)| *i == t)) {
+                            match why {
+                                Some(w) if !free => ui.ctx().data_mut(|d| d.insert_temp(note_id, w.clone())),
+                                _ if new.is_empty() => {
+                                    if slot < picked.len() {
+                                        picked.remove(slot);
+                                    }
+                                }
+                                _ => {
+                                    if slot < picked.len() {
+                                        picked[slot] = new.clone();
+                                    } else {
+                                        picked.push(new.clone());
+                                    }
+                                    ui.ctx().data_mut(|d| d.remove_temp::<String>(note_id));
+                                }
                             }
                         }
+                        if slot >= picked.len() {
+                            // later slots fill only after this one
+                            break;
+                        }
                     }
-                });
+                } else {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().button_padding = egui::vec2(12.0, 8.0);
+                        for o in &options {
+                            let on = picked.contains(&o.id);
+                            let full = picked.len() as u32 >= f.picks;
+                            let why = dnd_core::requirements::feat_failure(&renv, o);
+                            let r = ui.add_enabled(on || !full, egui::Button::new(egui::RichText::new(&o.name).size(15.0)).selected(on));
+                            if why.is_some() {
+                                theme::red_outline(ui, r.rect);
+                            }
+                            if r.clicked() {
+                                if on {
+                                    picked.retain(|p| p != &o.id);
+                                } else if why.is_none() || free {
+                                    picked.push(o.id.clone());
+                                } else if let Some(w) = &why {
+                                    // locked: say why instead of picking it
+                                    ui.ctx().data_mut(|d| d.insert_temp(note_id, w.clone()));
+                                }
+                            }
+                        }
+                    });
+                }
                 if let Some(note) = ui.ctx().data(|d| d.get_temp::<String>(note_id)) {
                     ui.label(egui::RichText::new(format!("{note}. Ask your DM if you want it anyway.")).color(theme::BAD).small());
                 }
-                if options.iter().any(|o| dnd_core::requirements::feat_failure(&renv, o).is_some()) {
+                if options.len() > LONG_LIST && options.iter().any(|o| dnd_core::requirements::feat_failure(&renv, o).is_some()) {
+                    ui.label(theme::muted(if free { "✗ = your character doesn't qualify yet, but your DM allows it." } else { "✗ = your character doesn't qualify yet. Pick one to see what it needs." }).small());
+                } else if options.iter().any(|o| dnd_core::requirements::feat_failure(&renv, o).is_some()) {
                     ui.label(theme::muted(if free { "Red outline = your character doesn't qualify yet, but your DM allows it." } else { "Red outline = your character doesn't qualify yet. Tap one to see what it needs." }).small());
                 }
                 for id in &picked {
@@ -1392,23 +1498,21 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
                 if adv.feat.is_some() {
                     let mut id = adv.feat.clone().unwrap_or_default();
                     let note_id = egui::Id::new(("feat_note", key, *l));
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().button_padding = egui::vec2(12.0, 8.0);
-                        for f in &general_feats {
-                            let why = dnd_core::requirements::feat_failure(&renv, f);
-                            let r = theme::chip(ui, id == f.id, egui::RichText::new(&f.name).size(16.0));
-                            if why.is_some() {
-                                theme::red_outline(ui, r.rect);
-                            }
-                            if r.clicked() && id != f.id {
-                                if why.is_none() || free {
-                                    id = f.id.clone();
-                                } else if let Some(w) = &why {
-                                    ui.ctx().data_mut(|d| d.insert_temp(note_id, w.clone()));
+                    let list: Vec<(String, String, Option<String>)> = general_feats.iter().map(|f| (f.id.clone(), f.name.clone(), dnd_core::requirements::feat_failure(&renv, f))).collect();
+                    if let Some((new, _, why)) = dropdown(ui, ("feat_pick", key, *l), &id, "Choose a feat…", &list, &|id| opts.setting(dnd_core::Kind::Feat, id).to_string()).and_then(|t| list.iter().find(|(i, _, _)| *i == t)) {
+                        if *new != id {
+                            match why {
+                                Some(w) if !free => ui.ctx().data_mut(|d| d.insert_temp(note_id, w.clone())),
+                                _ => {
+                                    id = new.clone();
+                                    ui.ctx().data_mut(|d| d.remove_temp::<String>(note_id));
                                 }
                             }
                         }
-                    });
+                    }
+                    if list.iter().any(|(_, _, w)| w.is_some()) {
+                        ui.label(theme::muted(if free { "✗ = your character doesn't qualify yet, but your DM allows it." } else { "✗ = your character doesn't qualify yet. Pick one to see what it needs." }).small());
+                    }
                     if let Some(note) = ui.ctx().data(|d| d.get_temp::<String>(note_id)) {
                         ui.label(egui::RichText::new(format!("{note}. Ask your DM if you want it anyway.")).color(theme::BAD).small());
                     }

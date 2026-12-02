@@ -266,6 +266,11 @@ pub struct CampaignSettings {
     /// a turn's movement is limited by speed (off = the DM referees it).
     #[serde(default = "yes")]
     pub enforce_range: bool,
+    /// Content packs left out of this campaign, by pack id ("homebrew/XGE").
+    /// Players can still build with them; the DM app flags a character in
+    /// this campaign that uses something from one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub excluded_packs: Vec<String>,
 }
 
 fn default_start_level() -> u32 {
@@ -292,6 +297,7 @@ impl Default for CampaignSettings {
             player_move_limit: 0,
             players_apply_damage: true,
             enforce_range: true,
+            excluded_packs: Vec::new(),
         }
     }
 }

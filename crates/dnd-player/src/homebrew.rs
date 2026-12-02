@@ -80,6 +80,8 @@ pub fn merge(base: &BuilderOptions, dir: &Path) -> (BuilderOptions, Vec<String>)
             lib.warnings.push(format!("{}: {e:#}", short(path)));
         }
     }
+    // the setting each pack.toml gives its files (homebrew/STRIX/pack.toml...)
+    lib.settings_from_folder(dir);
     lib.link_class_lists();
     let prefix = format!("{}{}", dir.display(), std::path::MAIN_SEPARATOR);
     let warnings = lib.warnings[known..].iter().map(|w| w.replace(&prefix, "")).collect();
@@ -151,5 +153,21 @@ mod tests {
         assert_ne!(before, stamp(&dir));
         assert_eq!(merge(&base, &dir).0.species.len(), 1);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_book_folder_on_the_phone_keeps_its_setting() {
+        let dir = std::env::temp_dir().join(format!("dnd-player-setting-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("homebrew/STRIX/backgrounds")).unwrap();
+        // as an imported homebrew.zip lands: a book folder with its pack.toml, and a loose file
+        std::fs::write(dir.join("homebrew/STRIX/pack.toml"), "name = \"Strixhaven\"\nsetting = \"Strixhaven\"\n").unwrap();
+        std::fs::write(dir.join("homebrew/STRIX/backgrounds/student.toml"), "id = \"student\"\nname = \"Student\"\n").unwrap();
+        std::fs::write(dir.join("homebrew/farmer.toml"), "kind = \"background\"\nid = \"farmer\"\nname = \"Farmer\"\n").unwrap();
+        let base = BuilderOptions { start_level: 1, ..Default::default() };
+        let (merged, _) = merge(&base, &dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(merged.setting(Kind::Background, "student"), "Strixhaven");
+        assert_eq!(merged.setting(Kind::Background, "farmer"), "");
     }
 }

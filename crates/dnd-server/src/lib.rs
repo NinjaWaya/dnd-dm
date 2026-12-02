@@ -243,7 +243,7 @@ async fn info(State(st): State<AppState>) -> Json<Info> {
         join_code_required: !w.campaign.settings.join_code.is_empty(),
         characters: w.campaign.characters.len(),
         encounter_active: w.campaign.encounter.active,
-        packs: w.library.packs.iter().map(|p| p.name.clone()).collect(),
+        packs: w.library.packs.iter().filter(|p| !p.nested).map(|p| p.name.clone()).collect(),
         game_live: w.campaign.settings.game_live,
     })
 }

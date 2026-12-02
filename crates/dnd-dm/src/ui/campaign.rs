@@ -41,7 +41,12 @@ pub fn save_current(app: &mut DmApp) {
 }
 
 pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
-    crate::ui::theme::edge_scroll(ui, egui::ScrollArea::vertical(), |ui| {
+    let mut area = egui::ScrollArea::vertical();
+    // DND_DM_SCROLL=<points> starts scrolled down (screenshots)
+    if let Some(y) = std::env::var("DND_DM_SCROLL").ok().and_then(|v| v.parse::<f32>().ok()) {
+        area = area.vertical_scroll_offset(y);
+    }
+    crate::ui::theme::edge_scroll(ui, area, |ui| {
         heading(ui, "Current campaign");
         {
             let mut w = app.world.write().unwrap();
@@ -84,6 +89,7 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
         });
 
         player_rules(app, ui);
+        content_packs(app, ui);
 
         heading(ui, "New campaign");
         ui.horizontal(|ui| {
@@ -190,5 +196,75 @@ fn player_rules(app: &mut DmApp, ui: &mut egui::Ui) {
     });
     if changed {
         w.touch();
+    }
+}
+
+/// Which content packs this campaign uses. Players still see and can build
+/// with every pack; a character here that uses something from a pack that is
+/// off gets a warning on the Characters screen.
+fn content_packs(app: &mut DmApp, ui: &mut egui::Ui) {
+    heading(ui, "Content packs");
+    ui.label(egui::RichText::new("Untick a pack to leave it out of this campaign. Players can still build with it; a character that uses something from it gets a warning on the Characters screen.").weak());
+    let mut w = app.world.write().unwrap();
+    // how many entries each pack holds (an entry counts for its innermost pack)
+    let mut counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for (kind, id) in w.library.sources.keys() {
+        if let Some(p) = w.library.pack_of(*kind, id) {
+            *counts.entry(p.id.clone()).or_default() += 1;
+        }
+    }
+    let packs = w.library.packs.clone();
+    let mut off = w.campaign.settings.excluded_packs.clone();
+    let before = off.clone();
+    for p in &packs {
+        // a pack inside a pack that is off is off with it
+        let parent_off = p.nested && off.iter().any(|o| p.id.starts_with(&format!("{o}/")));
+        let mut on = !off.contains(&p.id) && !parent_off;
+        let n = counts.get(&p.id).copied().unwrap_or(0);
+        ui.horizontal(|ui| {
+            if p.nested {
+                ui.add_space(24.0);
+            }
+            let label = if p.nested { egui::RichText::new(&p.name) } else { egui::RichText::new(&p.name).strong() };
+            if ui.add_enabled(!parent_off, egui::Checkbox::new(&mut on, label)).changed() {
+                if on {
+                    off.retain(|o| o != &p.id);
+                } else if !off.contains(&p.id) {
+                    off.push(p.id.clone());
+                }
+            }
+            ui.label(egui::RichText::new(format!("{n} entr{}", if n == 1 { "y" } else { "ies" })).weak().small());
+            if !p.description.is_empty() {
+                dnd_mapview::help::text(ui, &p.description);
+            }
+        });
+    }
+    if off != before {
+        off.sort();
+        w.campaign.settings.excluded_packs = off.clone();
+        w.touch();
+    }
+    // forget packs that are no longer installed only when asked
+    let missing: Vec<String> = off.iter().filter(|o| !packs.iter().any(|p| &p.id == *o)).cloned().collect();
+    if !missing.is_empty() {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(egui::RichText::new(format!("Also left out, but not installed here: {}", missing.join(", "))).weak().small());
+            if ui.small_button("forget").clicked() {
+                w.campaign.settings.excluded_packs.retain(|o| !missing.contains(o));
+                w.touch();
+            }
+        });
+    }
+    // who uses something from a pack that is off
+    let flagged: Vec<(String, usize)> = w
+        .campaign
+        .characters
+        .iter()
+        .map(|c| (c.name.clone(), dnd_core::requirements::from_excluded_packs(&w.library, c, &off).len()))
+        .filter(|(_, n)| *n > 0)
+        .collect();
+    if !flagged.is_empty() {
+        let names: Vec<String> = flagged.iter().map(|(n, k)| format!("{n} ({k})")).collect();
+        ui.colored_label(crate::ui::theme::ORANGE, format!("⚠ Using content from packs that are off: {}", names.join(", ")));
     }
 }

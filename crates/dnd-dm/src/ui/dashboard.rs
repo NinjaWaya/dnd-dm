@@ -414,7 +414,7 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                 let w = app.world.read().unwrap();
                 (w.library.packs.clone(), w.library.warnings.clone())
             };
-            for p in &packs {
+            for p in packs.iter().filter(|p| !p.nested) {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(egui::RichText::new(&p.name).strong());
                     ui.label(theme::muted(p.path.display().to_string()).small());

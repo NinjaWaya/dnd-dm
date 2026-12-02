@@ -297,6 +297,54 @@ pub fn check_with(lib: &Library, ch: &Character, sheet: &Sheet) -> Vec<Problem> 
 }
 
 /// The problems for one thing, joined for a tooltip.
+/// What this character has from content packs the campaign leaves out
+/// (`settings.excluded_packs`), one line each: "Feat: Lucky (Xanathar's
+/// Guide)". Only the DM app shows these; players may still build with them.
+pub fn from_excluded_packs(lib: &Library, ch: &Character, off: &[String]) -> Vec<String> {
+    if off.is_empty() {
+        return Vec::new();
+    }
+    let mut out: Vec<String> = Vec::new();
+    let mut add = |what: &str, kind: Kind, id: &str| {
+        if id.is_empty() {
+            return;
+        }
+        if let Some(p) = lib.excluded_pack(kind, id, off) {
+            let name = lib.get(kind, id).map(|e| e.name().to_string()).unwrap_or_else(|| id.to_string());
+            let line = format!("{what}: {name} ({})", p.name);
+            if !out.contains(&line) {
+                out.push(line);
+            }
+        }
+    };
+    add("Race", Kind::Species, &ch.species);
+    add("Background", Kind::Background, &ch.background);
+    for c in &ch.classes {
+        add("Class", Kind::Class, &c.class);
+        if let Some(s) = &c.subclass {
+            add("Subclass", Kind::Subclass, s);
+        }
+    }
+    for f in ch.feats.iter().chain(ch.advancements.iter().filter_map(|a| a.feat.as_ref())) {
+        add("Feat", Kind::Feat, f);
+    }
+    // a feature's picks: feats (an origin feat...), spells or other options
+    for id in ch.choices.values().flatten() {
+        if lib.feats.contains_key(id) {
+            add("Feat", Kind::Feat, id);
+        } else if lib.spells.contains_key(id) {
+            add("Spell", Kind::Spell, id);
+        }
+    }
+    for s in ch.spells.known.iter().chain(&ch.spells.prepared) {
+        add("Spell", Kind::Spell, s);
+    }
+    for it in ch.inventory.iter().filter(|i| !i.custom) {
+        add("Item", Kind::Item, &it.item);
+    }
+    out
+}
+
 pub fn reasons(problems: &[Problem], area: Area, key: &str) -> Option<String> {
     let v: Vec<&str> = problems.iter().filter(|p| p.area == area && p.key == key).map(|p| p.message.as_str()).collect();
     if v.is_empty() {
