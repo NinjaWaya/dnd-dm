@@ -1436,7 +1436,7 @@ impl PlayerApp {
         true
     }
 
-    /// The builder's Save and exit button: saved as [`save_character`] does
+    /// The builder's Save and exit button: saved as [`Self::save_character`] does
     /// (with its sheet once it is finished, and to the DM when connected),
     /// then back to the main page, where Your characters lists it.
     pub fn save_and_exit(&mut self) {
