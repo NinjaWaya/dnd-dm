@@ -108,25 +108,25 @@ struct Inherited {
     field: Option<ObjectId>,
 }
 
-fn collect(doc: &Document, id: ObjectId, mut inh: Inherited, pages: &HashMap<ObjectId, u32>, out: &mut Vec<Widget>, depth: u32) {
+fn collect(doc: &Document, id: ObjectId, mut inherited: Inherited, pages: &HashMap<ObjectId, u32>, out: &mut Vec<Widget>, depth: u32) {
     let Ok(d) = doc.get_dictionary(id) else { return };
     if let Ok(t) = d.get(b"T") {
         let t = pdf_text(t);
-        inh.name = if inh.name.is_empty() { t } else { format!("{}.{t}", inh.name) };
-        inh.field = Some(id);
+        inherited.name = if inherited.name.is_empty() { t } else { format!("{}.{t}", inherited.name) };
+        inherited.field = Some(id);
     }
     if let Ok(Object::Name(n)) = d.get(b"FT") {
-        inh.kind = n.clone();
+        inherited.kind = n.clone();
     }
     if let Ok(Object::Integer(f)) = d.get(b"Ff") {
-        inh.flags = *f;
+        inherited.flags = *f;
     }
     if let Ok(Object::Integer(q)) = d.get(b"Q") {
-        inh.align = *q;
+        inherited.align = *q;
     }
     let kids: Vec<ObjectId> = d.get(b"Kids").ok().and_then(|k| doc.dereference(k).ok()).and_then(|(_, k)| k.as_array().ok()).map(|a| a.iter().filter_map(|k| k.as_reference().ok()).collect()).unwrap_or_default();
     let rect: Option<Vec<f32>> = d.get(b"Rect").ok().and_then(|r| doc.dereference(r).ok()).and_then(|(_, r)| r.as_array().ok()).map(|a| a.iter().filter_map(number).collect());
-    if let (Some(rect), Some(field)) = (rect.filter(|r| r.len() == 4), inh.field) {
+    if let (Some(rect), Some(field)) = (rect.filter(|r| r.len() == 4), inherited.field) {
         let on = d
             .get(b"AP")
             .ok()
@@ -139,18 +139,18 @@ fn collect(doc: &Document, id: ObjectId, mut inh: Inherited, pages: &HashMap<Obj
         out.push(Widget {
             id,
             field,
-            name: norm(&inh.name),
-            text: inh.kind == b"Tx",
-            multiline: inh.flags & 0x1000 != 0,
-            align: inh.align,
+            name: norm(&inherited.name),
+            text: inherited.kind == b"Tx",
+            multiline: inherited.flags & 0x1000 != 0,
+            align: inherited.align,
             page: d.get(b"P").ok().and_then(|p| p.as_reference().ok()).and_then(|p| pages.get(&p)).copied().unwrap_or(0),
             rect: [rect[0].min(rect[2]), rect[1].min(rect[3]), rect[0].max(rect[2]), rect[1].max(rect[3])],
-            on: if inh.kind == b"Btn" { on } else { None },
+            on: if inherited.kind == b"Btn" { on } else { None },
         });
     }
     if depth < 12 {
         for k in kids {
-            collect(doc, k, inh.clone(), pages, out, depth + 1);
+            collect(doc, k, inherited.clone(), pages, out, depth + 1);
         }
     }
 }
