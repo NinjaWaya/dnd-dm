@@ -9,9 +9,15 @@ import android.graphics.BitmapFactory;
 import android.graphics.Matrix;
 import android.media.ExifInterface;
 import android.net.Uri;
+import android.os.Bundle;
+import android.os.CancellationSignal;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.ParcelFileDescriptor;
+import android.print.PageRange;
 import android.print.PrintAttributes;
+import android.print.PrintDocumentAdapter;
+import android.print.PrintDocumentInfo;
 import android.print.PrintManager;
 import android.provider.OpenableColumns;
 import android.webkit.WebView;
@@ -47,13 +53,18 @@ import java.util.zip.ZipInputStream;
  *
  * Printing works the same way: the Rust side writes the exported page into
  * the files folder and its path into "print.request"; this activity opens
- * Android's print screen on that page.
+ * Android's print screen on that page. A character filled into the PDF
+ * character sheet goes the same way: a ".pdf" is handed to the print screen
+ * as it is.
  */
 public class MainActivity extends NativeActivity {
     private static final int PICK_HOMEBREW = 4711;
     private static final int PICK_PORTRAIT = 4712;
     // the longest side of a kept character picture, in pixels (portrait.rs SIDE)
     private static final int PORTRAIT_SIDE = 768;
+    // the kinds of picture a character picture can come from: the common photo
+    // formats (HEIC is what many phone cameras save; Android reads it from 9 on)
+    private static final String[] PORTRAIT_TYPES = {"image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"};
     // where the picture being picked goes, until the picker answers
     private File portraitTarget;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -109,6 +120,10 @@ public class MainActivity extends NativeActivity {
             if (!page.getCanonicalPath().startsWith(root) || !page.exists()) {
                 return;
             }
+            if (page.getName().endsWith(".pdf")) {
+                printPdf(page);
+                return;
+            }
             final String html = readText(page);
             String title = page.getName();
             if (title.endsWith(".html")) {
@@ -130,6 +145,47 @@ public class MainActivity extends NativeActivity {
         } catch (Exception e) {
             Toast.makeText(this, "Couldn't open the print screen", Toast.LENGTH_LONG).show();
         }
+    }
+
+    /**
+     * Open Android's print screen on a PDF the app wrote (the filled
+     * character sheet): the file is handed over as it is, to print or to
+     * "Save as PDF".
+     */
+    private void printPdf(final File pdf) {
+        String title = pdf.getName();
+        final String job = title.substring(0, title.length() - 4).replace('_', ' ');
+        PrintManager pm = (PrintManager) getSystemService(PRINT_SERVICE);
+        if (pm == null) {
+            return;
+        }
+        PrintDocumentAdapter adapter = new PrintDocumentAdapter() {
+            @Override
+            public void onLayout(PrintAttributes was, PrintAttributes now, CancellationSignal cancel, LayoutResultCallback done, Bundle extras) {
+                if (cancel.isCanceled()) {
+                    done.onLayoutCancelled();
+                    return;
+                }
+                PrintDocumentInfo info = new PrintDocumentInfo.Builder(job + ".pdf").setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT).setPageCount(PrintDocumentInfo.PAGE_COUNT_UNKNOWN).build();
+                done.onLayoutFinished(info, !now.equals(was));
+            }
+
+            @Override
+            public void onWrite(PageRange[] pages, ParcelFileDescriptor to, CancellationSignal cancel, WriteResultCallback done) {
+                try (InputStream in = new FileInputStream(pdf); OutputStream out = new FileOutputStream(to.getFileDescriptor())) {
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        out.write(buf, 0, n);
+                    }
+                    done.onWriteFinished(new PageRange[] {PageRange.ALL_PAGES});
+                } catch (Exception e) {
+                    done.onWriteFailed("Couldn't read the sheet");
+                }
+            }
+        };
+        // the sheet is a US Letter page
+        pm.print(job, adapter, new PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.NA_LETTER).build());
     }
 
     private static String readText(File f) {
@@ -160,6 +216,7 @@ public class MainActivity extends NativeActivity {
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             intent.addCategory(Intent.CATEGORY_OPENABLE);
             intent.setType("image/*");
+            intent.putExtra(Intent.EXTRA_MIME_TYPES, PORTRAIT_TYPES);
             startActivityForResult(intent, PICK_PORTRAIT);
         } catch (Exception e) {
             portraitTarget = null;
@@ -173,6 +230,11 @@ public class MainActivity extends NativeActivity {
      * over it, so the app never reads half a picture.
      */
     private void savePortrait(Uri uri, File to) {
+        String type = getContentResolver().getType(uri);
+        if (type == null || !java.util.Arrays.asList(PORTRAIT_TYPES).contains(type.toLowerCase(java.util.Locale.ROOT))) {
+            Toast.makeText(this, "Pick a JPEG, PNG, WebP or HEIC picture", Toast.LENGTH_LONG).show();
+            return;
+        }
         try {
             // first only the size, to read a big photo at a fraction of it
             BitmapFactory.Options bounds = new BitmapFactory.Options();

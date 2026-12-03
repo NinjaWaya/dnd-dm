@@ -149,6 +149,7 @@ fn router(world: SharedWorld) -> Router {
         .route("/api/player/register", post(player_register))
         .route("/api/player/claim", post(player_claim))
         .route("/api/player/builder", get(player_builder))
+        .route("/api/player/sheet-template.pdf", get(player_sheet_template))
         .route("/api/player/map", get(player_map))
         .route("/api/player/map/move", post(player_map_move))
         .route("/api/player/map/door", post(player_map_door))
@@ -477,6 +478,17 @@ async fn player_character_patch(
     w.sync_combatant_from_pc(&id);
     w.touch();
     Json(view).into_response()
+}
+
+/// The fillable PDF character sheet the DM keeps beside the app, for the
+/// player apps to fill in (it is not part of the project, so a phone has
+/// none of its own).
+async fn player_sheet_template(State(st): State<AppState>) -> Response {
+    let dirs = dnd_core::pdf_sheet::template_dirs(&st.world.read().unwrap().content_dirs);
+    match dnd_core::pdf_sheet::find_template(&dirs).and_then(|p| std::fs::read(p).ok()) {
+        Some(pdf) => ([(axum::http::header::CONTENT_TYPE, "application/pdf")], pdf).into_response(),
+        None => err(StatusCode::NOT_FOUND, format!("the DM has no {}", dnd_core::pdf_sheet::TEMPLATE_FILE)),
+    }
 }
 
 async fn player_sheet_get(State(st): State<AppState>, Path(id): Path<String>) -> Response {

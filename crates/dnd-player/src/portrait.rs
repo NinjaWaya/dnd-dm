@@ -35,9 +35,12 @@ pub fn path(store_dir: &Path, who: &Owner) -> PathBuf {
     dir(store_dir).join(format!("{name}.png"))
 }
 
-/// Make a kept picture of an image file (PNG or JPEG): made small, saved as
-/// PNG. The old picture is only replaced once the new one is written.
+/// Make a kept picture of an image file (JPEG, PNG or WebP): made small,
+/// saved as PNG. The old picture is only replaced once the new one is written.
 pub fn import(from: &Path, to: &Path) -> Result<(), String> {
+    if !is_picture(from) {
+        return Err("pick a JPEG, PNG or WebP picture".into());
+    }
     let img = image::open(from).map_err(|e| format!("that isn't a picture this app can read ({e})"))?;
     let img = if img.width() > SIDE || img.height() > SIDE { img.resize(SIDE, SIDE, image::imageops::FilterType::Triangle) } else { img };
     if let Some(parent) = to.parent() {
@@ -48,9 +51,11 @@ pub fn import(from: &Path, to: &Path) -> Result<(), String> {
     std::fs::rename(&tmp, to).map_err(|e| e.to_string())
 }
 
-/// True for a file name that looks like a picture.
+/// True for a file name of a kind a character picture can come from: the
+/// common photo formats this app reads on a computer (the phone also takes
+/// HEIC, which Android reads for it).
 pub fn is_picture(p: &Path) -> bool {
-    p.extension().and_then(|e| e.to_str()).map(|e| matches!(e.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg")).unwrap_or(false)
+    p.extension().and_then(|e| e.to_str()).map(|e| matches!(e.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "webp")).unwrap_or(false)
 }
 
 /// Pictures loaded for drawing, each kept until its file changes.
@@ -97,6 +102,14 @@ mod tests {
         assert_eq!(path(&dir, &Owner::Dm("a/b".into())).file_name().unwrap(), "dm-a_b.png", "an id never makes a folder");
         assert!(import(&dir.join("missing.png"), &to).is_err());
         assert!(to.exists(), "a failed import keeps the old picture");
+        let webp = dir.join("small.webp");
+        image::RgbaImage::from_pixel(40, 20, image::Rgba([30, 30, 200, 255])).save(&webp).unwrap();
+        import(&webp, &to).unwrap();
+        assert_eq!(image::open(&to).unwrap().width(), 40, "a WebP picture is kept too");
+        let gif = dir.join("moving.gif");
+        std::fs::write(&gif, b"GIF89a").unwrap();
+        assert!(import(&gif, &to).is_err(), "only the common photo formats");
+        assert!(is_picture(Path::new("a.WEBP")) && is_picture(Path::new("b.jpg")) && !is_picture(Path::new("c.bmp")));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -28,7 +28,7 @@ egui.workspace = true
 eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow"] }
 ureq = { version = "2", default-features = false, features = ["gzip", "json"] }
 tungstenite = { version = "0.24", default-features = false, features = ["handshake"] }
-image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "accesskit", "x11", "wayland"] }

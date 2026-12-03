@@ -633,7 +633,44 @@ pub fn draft_level(app: &PlayerApp) -> u32 {
     app.draft.classes.first().map(|c| c.level).filter(|l| *l > 0).unwrap_or_else(|| app.start_level()).clamp(1, 20)
 }
 
+/// The pop-up after Save and exit when something is still missing: what it
+/// is, and whether to save and go back to the main page anyway.
+fn save_exit_popup(app: &mut PlayerApp, ctx: &egui::Context) {
+    let Some(missing) = app.ui_state.save_exit_ask.clone() else { return };
+    let mut leave = false;
+    let mut stay = false;
+    let r = egui::Modal::new(egui::Id::new("save_exit_popup")).show(ctx, |ui| {
+        ui.set_width((ctx.screen_rect().width() - 48.0).clamp(240.0, 380.0));
+        ui.label(egui::RichText::new("Your character isn't finished").strong().size(18.0));
+        ui.label(theme::muted("Still missing:"));
+        egui::ScrollArea::vertical().max_height(ctx.screen_rect().height() * 0.4).show(ui, |ui| {
+            for m in &missing {
+                let mut c = m.chars();
+                let m = c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default();
+                ui.label(egui::RichText::new(format!("• {m}")).color(theme::ORANGE));
+            }
+        });
+        ui.add_space(6.0);
+        ui.label("Are you sure you want to save and exit? It is kept on this device, and you can finish it later from Your characters.");
+        ui.add_space(8.0);
+        let wide = ui.available_width();
+        if ui.add(theme::primary("Save and exit").min_size(egui::vec2(wide, 46.0))).clicked() {
+            leave = true;
+        }
+        ui.add_space(4.0);
+        if ui.add(egui::Button::new("Keep building").min_size(egui::vec2(wide, 40.0))).clicked() {
+            stay = true;
+        }
+    });
+    if leave {
+        app.save_and_exit();
+    } else if stay || r.should_close() {
+        app.ui_state.save_exit_ask = None;
+    }
+}
+
 pub fn show(app: &mut PlayerApp, ctx: &egui::Context) {
+    save_exit_popup(app, ctx);
     let (inset_top, inset_bottom) = crate::system_insets(ctx);
     let level = draft_level(app);
     egui::TopBottomPanel::top("create_top").frame(egui::Frame::new().fill(theme::BG).inner_margin(egui::Margin { left: 12, right: 12, top: 12 + inset_top as i8, bottom: 12 })).show(ctx, |ui| {
@@ -2091,14 +2128,22 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
         ui.label(theme::muted(format!("This replaces {old}, the character you made before: it starts fresh with its starting gear and full health.")));
     }
     ui.add_space(4.0);
-    // Save: keeps the character on this device with its sheet (main page > Previous character)
-    if ui.add_enabled(app.draft_sending.is_none(), theme::primary("Save").min_size(egui::vec2(ui.available_width(), 52.0))).clicked() {
-        app.save_character();
+    // Save and exit: keeps the character on this device (with its sheet once
+    // it is finished) and goes back to the main page; with something still
+    // missing, a pop-up says what and asks first
+    if ui.add_enabled(app.draft_sending.is_none(), theme::primary("Save and exit").min_size(egui::vec2(ui.available_width(), 52.0))).clicked() {
+        // what must be done before it can be played, then the picks still open
+        let missing: Vec<String> = problems.iter().cloned().chain(todo.iter().map(|(_, t)| t.clone())).collect();
+        if missing.is_empty() {
+            app.save_and_exit();
+        } else {
+            app.ui_state.save_exit_ask = Some(missing);
+        }
     }
     if !app.status.is_empty() && app.status_at.elapsed().as_secs() < 12 {
         ui.colored_label(if app.status_error { theme::BAD } else { theme::GOOD }, &app.status);
     } else if !app.online {
-        ui.label(theme::muted("Saves the character on this device. Once it is finished you can open its sheet from Previous character on the main page.").small());
+        ui.label(theme::muted("Saves the character on this device and goes back to the main page. Once it is finished you can open its sheet from Your characters.").small());
     }
     let mut start_over = false;
     ui.horizontal(|ui| {

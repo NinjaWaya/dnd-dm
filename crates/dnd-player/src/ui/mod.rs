@@ -32,6 +32,9 @@ pub struct UiState {
     pub create_scroll_top: bool,
     /// The character whose Export pop-up is open, and its name.
     pub export_pick: Option<(crate::app::ExportWhat, String)>,
+    /// Save and exit was tapped with these still missing: the pop-up asking
+    /// whether to save and leave anyway is open.
+    pub save_exit_ask: Option<Vec<String>>,
 }
 
 pub fn bonus(v: i32) -> String {
@@ -73,7 +76,7 @@ pub fn portrait_card(app: &mut crate::PlayerApp, ui: &mut egui::Ui, who: &crate:
                 }
             });
             #[cfg(not(target_os = "android"))]
-            ui.label(theme::muted("or drop a PNG or JPEG file on this window").small());
+            ui.label(theme::muted("or drop a JPEG, PNG or WebP file on this window").small());
         }
     });
 }

@@ -12,3 +12,5 @@ toml.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
 chrono.workspace = true
+# reads and writes the fillable PDF character sheet (pdf_sheet.rs)
+lopdf = { version = "0.36", default-features = false }
