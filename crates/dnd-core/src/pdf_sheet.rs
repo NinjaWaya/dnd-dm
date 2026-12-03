@@ -898,7 +898,7 @@ mod tests {
 
     #[test]
     fn letters_the_font_lacks_become_something_near() {
-        assert_eq!(encode("Caf\u{e9} \u{2014} \u{2605}\u{4e2d}"), vec![b'C', b'a', b'f', 0xE9, b' ', 0x97, b' ', b'*', b'?']);
+        assert_eq!(encode("Café \u{2014} \u{2605}\u{4e2d}"), vec![b'C', b'a', b'f', 0xE9, b' ', 0x97, b' ', b'*', b'?']);
     }
 
     #[test]
