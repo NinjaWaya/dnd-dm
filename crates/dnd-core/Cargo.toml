@@ -12,7 +12,3 @@ toml.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
 chrono.workspace = true
-# reads and writes the fillable PDF character sheet (pdf_sheet.rs); 0.42+ has
-# the fix for RUSTSEC-2026-0187. Cargo.lock keeps aes at 0.9.2, the last
-# release that builds on Rust 1.88 (the minimum)
-lopdf = { version = "0.47", default-features = false }

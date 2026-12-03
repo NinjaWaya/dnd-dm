@@ -248,6 +248,8 @@ pub enum ExportKind {
     CheatSheet,
     /// A stat block in the style of the SRD's monsters.
     StatBlock,
+    /// The sheet laid out like the usual three-page 5E character sheet.
+    Classic,
 }
 
 /// Which character to export: one on this device (by its key), or one the
@@ -880,13 +882,9 @@ impl PlayerApp {
 
     /// The sheet of a character to export: the DM's copy kept on this device
     /// when there is one (it has what happened at the table), else the sheet
-    /// worked out here from the character built on this device.
-    fn export_sheet(&self, what: &ExportWhat, lib: &dnd_core::Library) -> Result<dnd_core::Sheet, String> {
-        self.export_parts(what, lib).map(|(_, s)| s)
-    }
-
-    /// The same, with the character the sheet was worked out from (it has
-    /// what the sheet leaves out: personality, ideals, bonds, flaws, backstory).
+    /// worked out here from the character built on this device; with the
+    /// character it was worked out from (it has what the sheet leaves out:
+    /// personality, ideals, bonds, flaws, backstory).
     fn export_parts(&self, what: &ExportWhat, lib: &dnd_core::Library) -> Result<(Character, dnd_core::Sheet), String> {
         match what {
             ExportWhat::Dm(id) => self.store.load_cached(id).ok_or_else(|| "Open its sheet once while connected to the DM, so this phone has a copy to export".to_string()),
@@ -910,11 +908,12 @@ impl PlayerApp {
         let lib = self.builder_lib.take();
         let empty = dnd_core::Library::new();
         let l = lib.as_ref().unwrap_or(&empty);
-        let made = self.export_sheet(what, l).map(|s| {
+        let made = self.export_parts(what, l).map(|(ch, s)| {
             let html = match kind {
                 ExportKind::Sheet => dnd_core::export::character_sheet_html(&s, l),
                 ExportKind::CheatSheet => dnd_core::export::sheet_with_cheat_sheet_html(&s, l),
                 ExportKind::StatBlock => dnd_core::export::stat_block_html(&s, l),
+                ExportKind::Classic => dnd_core::classic_sheet::classic_sheet_html(&s, Some(&ch), l),
             };
             (s, html)
         });
@@ -927,6 +926,7 @@ impl PlayerApp {
             ExportKind::Sheet => "sheet",
             ExportKind::CheatSheet => "sheet_and_cheat_sheet",
             ExportKind::StatBlock => "stat_block",
+            ExportKind::Classic => "5e_sheet",
         };
         let base = Character::slug(&s.name);
         let dir = self.store.dir.join("exports");
@@ -946,82 +946,6 @@ impl PlayerApp {
         {
             let _ = open::that(&path);
             self.set_status(format!("Opened in your browser: print it from there, or save it as a PDF ({})", path.display()), false);
-        }
-    }
-
-    /// The fillable PDF character sheet to fill in. It is not part of the
-    /// app, so it is looked for in this app's data folder (and, on a
-    /// computer, beside the app); failing that it is fetched from the DM's
-    /// server, which hands out the one kept beside the DM app, and kept in
-    /// the data folder for next time.
-    fn pdf_template(&self) -> Result<Vec<u8>, String> {
-        let name = dnd_core::pdf_sheet::TEMPLATE_FILE;
-        #[allow(unused_mut)]
-        let mut dirs = vec![self.store.dir.clone()];
-        #[cfg(not(target_os = "android"))]
-        {
-            dirs.extend(std::env::current_dir().ok());
-            let mut dir = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf()));
-            while let Some(d) = dir {
-                dir = d.parent().map(|p| p.to_path_buf());
-                dirs.push(d);
-            }
-        }
-        if let Some(path) = dnd_core::pdf_sheet::find_template(&dirs) {
-            return std::fs::read(&path).map_err(|e| format!("Couldn't read {}: {e}", path.display()));
-        }
-        let missing = format!("The PDF sheet isn't on this device yet. Connect to the DM once (the DM keeps {name} beside the DM app), or put that file in {}", self.store.dir.display());
-        if self.config.server_url.is_empty() {
-            return Err(missing);
-        }
-        let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(3)).timeout(Duration::from_secs(20)).build();
-        let resp = agent.get(&format!("{}/api/player/sheet-template.pdf", self.config.server_url.trim_end_matches('/'))).call().map_err(|_| missing.clone())?;
-        let mut pdf: Vec<u8> = Vec::new();
-        // a character sheet is well under a megabyte; nothing much bigger is taken
-        std::io::Read::read_to_end(&mut std::io::Read::take(resp.into_reader(), 32 * 1024 * 1024), &mut pdf).map_err(|_| missing.clone())?;
-        if !pdf.starts_with(b"%PDF") {
-            return Err(missing);
-        }
-        let _ = std::fs::write(self.store.dir.join(name), &pdf);
-        Ok(pdf)
-    }
-
-    /// Export a character on the fillable PDF character sheet: its form
-    /// fields are filled in, the file is written to this device, then opened
-    /// in the PDF viewer (desktop) or in Android's print screen.
-    pub fn export_pdf_sheet(&mut self, what: &ExportWhat) {
-        let template = match self.pdf_template() {
-            Ok(t) => t,
-            Err(e) => return self.set_status(e, true),
-        };
-        let lib = self.builder_lib.take();
-        let empty = dnd_core::Library::new();
-        let l = lib.as_ref().unwrap_or(&empty);
-        let made = self.export_parts(what, l).and_then(|(ch, s)| dnd_core::pdf_sheet::fill(&template, &s, Some(&ch), l).map(|f| (s, f)));
-        self.builder_lib = lib;
-        let (s, filled) = match made {
-            Ok(x) => x,
-            Err(e) => return self.set_status(e, true),
-        };
-        let base = Character::slug(&s.name);
-        let dir = self.store.dir.join("exports");
-        let path = dir.join(format!("{}_sheet.pdf", if base.is_empty() { "character" } else { &base }));
-        if let Err(e) = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, &filled.pdf)) {
-            return self.set_status(format!("Couldn't write the PDF: {e} (is it still open in a viewer?)"), true);
-        }
-        let short = if filled.left_out.is_empty() { String::new() } else { format!(" The sheet had no room for {}.", filled.left_out.join("; ")) };
-        #[cfg(target_os = "android")]
-        {
-            // MainActivity looks for this file and opens Android's print screen on the PDF
-            match std::fs::write(self.store.dir.join("print.request"), path.to_string_lossy().as_bytes()) {
-                Ok(()) => self.set_status(format!("Opening the print screen: print it, or choose Save as PDF.{short}"), false),
-                Err(e) => self.set_status(format!("Couldn't open the print screen: {e}"), true),
-            }
-        }
-        #[cfg(not(target_os = "android"))]
-        {
-            let _ = open::that(&path);
-            self.set_status(format!("Filled the PDF sheet: {}.{short}", path.display()), false);
         }
     }
 
@@ -2089,17 +2013,17 @@ mod tests {
         app.save_draft();
         let key = app.draft_key.clone();
         let lib = app.builder_lib.take().expect("the built-in content");
-        let s = app.export_sheet(&ExportWhat::Local(key), &lib).expect("a finished character has a sheet to export");
+        let (_, s) = app.export_parts(&ExportWhat::Local(key), &lib).expect("a finished character has a sheet to export");
         assert_eq!(s.name, "Brannoc");
         assert!(dnd_core::export::stat_block_html(&s, &lib).contains("Brannoc"));
         // the DM's copy of a character this device never opened: said plainly
-        assert!(app.export_sheet(&ExportWhat::Dm("nobody".into()), &lib).unwrap_err().contains("Open its sheet once"));
+        assert!(app.export_parts(&ExportWhat::Dm("nobody".into()), &lib).unwrap_err().contains("Open its sheet once"));
         let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
-    fn a_character_on_the_device_fills_the_pdf_sheet() {
-        let dir = scratch_dir("export-pdf");
+    fn a_character_on_the_device_prints_on_the_5e_sheet() {
+        let dir = scratch_dir("export-5e");
         let mut app = PlayerApp::with_context(&egui::Context::default(), dir.clone());
         app.open_builder();
         app.draft = finished_draft("Brannoc");
@@ -2107,17 +2031,10 @@ mod tests {
         app.save_draft();
         let key = app.draft_key.clone();
         let lib = app.builder_lib.take().expect("the built-in content");
-        // the PDF is not part of the project: without it beside the project there is nothing to fill
-        match app.pdf_template() {
-            Ok(template) => {
-                let (ch, s) = app.export_parts(&ExportWhat::Local(key), &lib).unwrap();
-                let filled = dnd_core::pdf_sheet::fill(&template, &s, Some(&ch), &lib).unwrap();
-                let values = dnd_core::pdf_sheet::read_values(&filled.pdf).unwrap();
-                assert_eq!(values["CharacterName"], "Brannoc");
-                assert_eq!(values["Bonds"], "My shield was my mother's.", "what the sheet leaves out comes from the character");
-            }
-            Err(e) => assert!(e.contains(dnd_core::pdf_sheet::TEMPLATE_FILE) && e.contains("Connect to the DM once"), "{e}"),
-        }
+        let (ch, s) = app.export_parts(&ExportWhat::Local(key), &lib).unwrap();
+        let html = dnd_core::classic_sheet::classic_sheet_html(&s, Some(&ch), &lib);
+        assert!(html.contains("Brannoc"));
+        assert!(html.contains("My shield was my mother's."), "what the sheet leaves out comes from the character");
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -226,13 +226,13 @@ pub fn homebrew(app: &mut PlayerApp, ui: &mut egui::Ui) {
 }
 
 /// The Export pop-up of a character: print (or save as PDF) its sheet, its
-/// sheet with a cheat sheet of every feature and spell in full, or a stat
-/// block like the SRD's monsters. Drawn over whatever screen is open.
+/// sheet with a cheat sheet of every feature and spell in full, a stat block
+/// like the SRD's monsters, or the sheet laid out like the usual 5E
+/// character sheet. Drawn over whatever screen is open.
 pub fn export_popup(app: &mut PlayerApp, ctx: &egui::Context) {
     let Some((what, name)) = app.ui_state.export_pick.clone() else { return };
     let mut pick: Option<crate::app::ExportKind> = None;
     let mut close = false;
-    let mut pdf = false;
     let r = egui::Modal::new(egui::Id::new("export_popup")).show(ctx, |ui| {
         ui.set_width((ctx.screen_rect().width() - 48.0).clamp(240.0, 380.0));
         ui.label(egui::RichText::new(format!("Export {name}")).strong().size(18.0));
@@ -243,6 +243,7 @@ pub fn export_popup(app: &mut PlayerApp, ctx: &egui::Context) {
             (crate::app::ExportKind::Sheet, "Sheet", "The character sheet."),
             (crate::app::ExportKind::CheatSheet, "Sheet with cheat sheet", "The sheet, then every feature and spell with its full description."),
             (crate::app::ExportKind::StatBlock, "Stat block", "All of it as a stat block, like the monsters of the SRD."),
+            (crate::app::ExportKind::Classic, "5E character sheet", "The character on the classic three-page 5E sheet: abilities and skills, combat, personality, features, and a spell page."),
         ];
         for (kind, title, what_it_is) in choices {
             if ui.add(theme::primary(title).min_size(egui::vec2(wide, 46.0))).clicked() {
@@ -251,12 +252,6 @@ pub fn export_popup(app: &mut PlayerApp, ctx: &egui::Context) {
             ui.label(theme::muted(what_it_is).small());
             ui.add_space(6.0);
         }
-        // the same character on the fillable PDF character sheet
-        if ui.add(theme::primary("Fill PDF sheet").min_size(egui::vec2(wide, 46.0))).clicked() {
-            pdf = true;
-        }
-        ui.label(theme::muted("The character written into the fillable PDF character sheet (the one the DM keeps beside the DM app).").small());
-        ui.add_space(6.0);
         if ui.add(egui::Button::new("Cancel").min_size(egui::vec2(wide, 40.0))).clicked() {
             close = true;
         }
@@ -264,9 +259,6 @@ pub fn export_popup(app: &mut PlayerApp, ctx: &egui::Context) {
     if let Some(kind) = pick {
         app.ui_state.export_pick = None;
         app.export_character(&what, kind);
-    } else if pdf {
-        app.ui_state.export_pick = None;
-        app.export_pdf_sheet(&what);
     } else if close || r.should_close() {
         app.ui_state.export_pick = None;
     }

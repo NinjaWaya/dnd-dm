@@ -10,8 +10,8 @@
 
 pub mod api;
 pub mod builder;
+pub mod classic_sheet;
 pub mod export;
-pub mod pdf_sheet;
 pub mod describe;
 pub mod expr;
 pub mod glossary;

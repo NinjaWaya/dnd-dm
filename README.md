@@ -202,12 +202,10 @@ screenshot switches (see [docs/DEVELOPING.md](docs/DEVELOPING.md)).
 **Saving and printing**
 - The campaign (characters, encounter, maps, log) autosaves to
   `saves/<campaign>/` about a second after every change and reopens on start.
-- "Fill PDF sheet" writes a character into the fillable 5E character sheet
-  PDF: keep your own copy, named `5E_CharacterSheet_Fillable.pdf`, beside
-  the DM app (it is not part of this project); player apps fetch it from
-  the DM the first time they need it
-- One click exports an HTML character sheet or stat block to print or save
-  as PDF.
+- One click exports a character sheet or stat block to print or save as
+  PDF. "5E character sheet" lays the character out like the usual
+  three-page 5E sheet (abilities and skills, combat, personality, features,
+  then the story and a spell page), with nothing to download.
 
 ## Get started
 

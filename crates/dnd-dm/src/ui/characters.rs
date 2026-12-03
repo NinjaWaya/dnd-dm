@@ -150,31 +150,21 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                         }
                     }
                 }
-                // the same character on the fillable PDF sheet kept beside the app
-                if ui.button("📄 Fill PDF sheet").on_hover_text(format!("Fills in {} (kept in {})", dnd_core::pdf_sheet::TEMPLATE_FILE, app.paths.root.display())).clicked() {
-                    let mut dirs = vec![app.paths.root.clone()];
-                    dirs.extend(dnd_core::pdf_sheet::template_dirs(&app.paths.content_dirs));
-                    let made = match dnd_core::pdf_sheet::find_template(&dirs) {
-                        None => Err(format!("Put the fillable sheet, named {}, in {} first", dnd_core::pdf_sheet::TEMPLATE_FILE, app.paths.root.display())),
-                        Some(template) => std::fs::read(&template).map_err(|e| format!("Couldn't read {}: {e}", template.display())).and_then(|bytes| {
-                            let w = app.world.read().unwrap();
-                            let sheet = w.sheet(&id).ok_or("No such character")?;
-                            dnd_core::pdf_sheet::fill(&bytes, &sheet, w.campaign.character(&id), &w.library)
-                        }),
+                // the same character laid out like the usual three-page 5E sheet
+                if ui.button("📄 5E character sheet").on_hover_text("The character on the classic three-page 5E sheet layout, to print or save as a PDF").clicked() {
+                    let html = {
+                        let w = app.world.read().unwrap();
+                        w.sheet(&id).map(|s| dnd_core::classic_sheet::classic_sheet_html(&s, w.campaign.character(&id), &w.library))
                     };
-                    match made {
-                        Ok(filled) => {
-                            let path = app.paths.exports_dir.join(format!("{id}_sheet.pdf"));
-                            match std::fs::write(&path, &filled.pdf) {
-                                Ok(()) => {
-                                    let _ = open::that(&path);
-                                    let short = if filled.left_out.is_empty() { String::new() } else { format!(" (no room for {})", filled.left_out.join("; ")) };
-                                    app.set_status(format!("Filled {}{short}", path.display()), false);
-                                }
-                                Err(e) => app.set_status(format!("Export failed: {e} (is the PDF still open in a viewer?)"), true),
+                    if let Some(html) = html {
+                        let path = app.paths.exports_dir.join(format!("{id}_5e_sheet.html"));
+                        match std::fs::write(&path, html) {
+                            Ok(()) => {
+                                let _ = open::that(&path);
+                                app.set_status(format!("Exported {}", path.display()), false);
                             }
+                            Err(e) => app.set_status(format!("Export failed: {e}"), true),
                         }
-                        Err(e) => app.set_status(e, true),
                     }
                 }
                 if ui.button("Save .toml").clicked() {
