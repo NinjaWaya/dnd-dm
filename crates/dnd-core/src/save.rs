@@ -8,6 +8,7 @@
 //! Everything is TOML so it can be edited by hand or kept in git.
 
 use crate::model::{Campaign, Character, MapState};
+use crate::setting::Setting;
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 
@@ -145,6 +146,134 @@ pub fn list_campaigns(saves_dir: &Path) -> Vec<(String, PathBuf, String)> {
     out
 }
 
+// ---- settings ------------------------------------------------------------
+
+/// Write `text` to `path` unless the file already says exactly that, so an
+/// autosave doesn't touch setting files nobody changed.
+fn write_if_changed(path: &Path, text: &str) -> Result<()> {
+    if std::fs::read_to_string(path).map(|t| t == text).unwrap_or(false) {
+        return Ok(());
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(path, text).with_context(|| format!("writing {}", path.display()))
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+struct EntitiesFile {
+    #[serde(default)]
+    entities: Vec<crate::setting::Entity>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+struct TimelineFile {
+    #[serde(default)]
+    events: Vec<crate::setting::TimelineEvent>,
+}
+
+/// Save a setting into its folder: `setting.toml`, `entities.toml`,
+/// `timeline.toml` and `maps/<id>.toml`. Map pictures are left alone.
+pub fn save_setting(s: &Setting, dir: &Path) -> Result<()> {
+    std::fs::create_dir_all(dir)?;
+    write_if_changed(&dir.join("setting.toml"), &toml::to_string_pretty(s)?)?;
+    let entities = dir.join("entities.toml");
+    if !s.entities.is_empty() || entities.is_file() {
+        write_if_changed(&entities, &toml::to_string_pretty(&EntitiesFile { entities: s.entities.clone() })?)?;
+    }
+    let timeline = dir.join("timeline.toml");
+    if !s.timeline.is_empty() || timeline.is_file() {
+        let mut events = s.timeline.clone();
+        events.sort_by_key(|e| s.calendar.ordinal(&e.date));
+        write_if_changed(&timeline, &toml::to_string_pretty(&TimelineFile { events })?)?;
+    }
+    let maps_dir = dir.join("maps");
+    if !s.maps.is_empty() || maps_dir.is_dir() {
+        std::fs::create_dir_all(&maps_dir)?;
+        if let Ok(rd) = std::fs::read_dir(&maps_dir) {
+            for e in rd.flatten() {
+                let p = e.path();
+                let stem = p.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+                if p.extension().map(|x| x == "toml").unwrap_or(false) && !s.maps.iter().any(|m| m.id == stem) {
+                    let _ = std::fs::remove_file(&p);
+                }
+            }
+        }
+        for m in &s.maps {
+            write_if_changed(&maps_dir.join(format!("{}.toml", m.id)), &toml::to_string_pretty(m)?)?;
+        }
+    }
+    Ok(())
+}
+
+pub fn load_setting(dir: &Path) -> Result<Setting> {
+    let path = dir.join("setting.toml");
+    let text = std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+    let mut s: Setting = toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
+    s.id = dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let entities = dir.join("entities.toml");
+    if entities.is_file() {
+        let text = std::fs::read_to_string(&entities)?;
+        s.entities = toml::from_str::<EntitiesFile>(&text).with_context(|| format!("parsing {}", entities.display()))?.entities;
+    }
+    let timeline = dir.join("timeline.toml");
+    if timeline.is_file() {
+        let text = std::fs::read_to_string(&timeline)?;
+        s.timeline = toml::from_str::<TimelineFile>(&text).with_context(|| format!("parsing {}", timeline.display()))?.events;
+    }
+    let maps_dir = dir.join("maps");
+    if maps_dir.is_dir() {
+        let mut paths: Vec<PathBuf> = std::fs::read_dir(&maps_dir)?.flatten().map(|e| e.path()).filter(|p| p.extension().map(|x| x == "toml").unwrap_or(false)).collect();
+        paths.sort();
+        for p in paths {
+            let text = std::fs::read_to_string(&p)?;
+            let mut m: crate::setting::SettingMap = toml::from_str(&text).with_context(|| format!("parsing {}", p.display()))?;
+            m.id = p.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            s.maps.push(m);
+        }
+    }
+    Ok(s)
+}
+
+/// Setting folders under `dir` as (id, name), by name.
+pub fn list_settings(dir: &Path) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(dir) {
+        for e in rd.flatten() {
+            let p = e.path();
+            let file = p.join("setting.toml");
+            if file.is_file() {
+                let id = p.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+                let name = std::fs::read_to_string(&file).ok().and_then(|t| toml::from_str::<Setting>(&t).ok()).map(|s| s.name).filter(|n| !n.is_empty()).unwrap_or_else(|| id.clone());
+                out.push((id, name));
+            }
+        }
+    }
+    out.sort_by_key(|a| a.1.to_lowercase());
+    out
+}
+
+/// Copy a setting folder, pictures and all, to `to` (which must not exist).
+pub fn copy_setting(from: &Path, to: &Path) -> Result<()> {
+    if to.exists() {
+        anyhow::bail!("{} already exists", to.display());
+    }
+    fn copy(from: &Path, to: &Path) -> Result<()> {
+        std::fs::create_dir_all(to)?;
+        for e in std::fs::read_dir(from)?.flatten() {
+            let p = e.path();
+            let dest = to.join(e.file_name());
+            if p.is_dir() {
+                copy(&p, &dest)?;
+            } else {
+                std::fs::copy(&p, &dest).with_context(|| format!("copying {}", p.display()))?;
+            }
+        }
+        Ok(())
+    }
+    copy(from, to)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -190,5 +319,34 @@ mod tests {
         assert_eq!(loaded.encounter.find("gob").unwrap().pos, Some(crate::grid::Pos::new(1, 2)));
         assert!(loaded.log.iter().any(|l| l.text == "hello"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_setting_round_trips_through_its_folder() {
+        use crate::setting::*;
+        let root = std::env::temp_dir().join(format!("dnd-dm-setting-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let dir = root.join("ashen-reach");
+        let mut s = Setting::new("The Ashen Reach");
+        s.terms.session = "Chapter".into();
+        s.entities.push(Entity { id: "npc-varra".into(), kind: "npc".into(), name: "Captain Varra Holt".into(), visibility: Visibility::Lore, ..Default::default() });
+        let late = s.calendar.first_day(1042);
+        let early = s.calendar.first_day(1);
+        s.timeline.push(TimelineEvent { id: "late".into(), title: "Late".into(), date: late, kind: "planned".into(), visibility: Visibility::Dm, campaign: "webb".into(), session: None, entities: vec![], description: String::new() });
+        s.timeline.push(TimelineEvent { id: "early".into(), title: "Early".into(), date: early, kind: "history".into(), visibility: Visibility::Lore, campaign: String::new(), session: None, entities: vec![], description: String::new() });
+        s.maps.push(SettingMap { id: "reach".into(), name: "The Reach".into(), image: "maps/reach.png".into(), ..Default::default() });
+        save_setting(&s, &dir).unwrap();
+        std::fs::write(dir.join("maps/reach.png"), b"picture").unwrap();
+        let loaded = load_setting(&dir).unwrap();
+        assert_eq!(loaded.id, "ashen-reach");
+        assert_eq!(loaded.terms.session, "Chapter");
+        assert_eq!(loaded.entities, s.entities);
+        assert_eq!(loaded.timeline.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["early", "late"], "saved in date order");
+        assert_eq!(loaded.maps[0].id, "reach");
+        assert_eq!(list_settings(&root), vec![("ashen-reach".to_string(), "The Ashen Reach".to_string())]);
+        copy_setting(&dir, &root.join("ashen-reach-2")).unwrap();
+        assert!(root.join("ashen-reach-2/maps/reach.png").is_file());
+        assert!(copy_setting(&dir, &root.join("ashen-reach-2")).is_err());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

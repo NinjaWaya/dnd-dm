@@ -25,6 +25,7 @@ pub mod range;
 pub mod requirements;
 pub mod rng;
 pub mod save;
+pub mod setting;
 pub mod sheet;
 pub mod view;
 pub mod vision;
@@ -49,6 +50,8 @@ This work includes material from the System Reference Document 5.2.1 (“SRD 5.2
 pub struct World {
     pub library: Library,
     pub campaign: Campaign,
+    /// The setting the campaign is played in, if any (`Campaign::setting`).
+    pub setting: Option<setting::Setting>,
     pub content_dirs: Vec<std::path::PathBuf>,
     pub rng: Rng,
     /// Incremented on every change so clients can poll cheaply.
@@ -63,7 +66,7 @@ pub const PRESENCE_WINDOW: std::time::Duration = std::time::Duration::from_secs(
 impl World {
     pub fn new(content_dirs: Vec<std::path::PathBuf>) -> Self {
         let library = Library::load_packs(&content_dirs);
-        Self { library, campaign: Campaign::new("New Campaign"), content_dirs, rng: Rng::from_time(), revision: 1, presence: Default::default() }
+        Self { library, campaign: Campaign::new("New Campaign"), setting: None, content_dirs, rng: Rng::from_time(), revision: 1, presence: Default::default() }
     }
 
     /// Note that a player device is alive right now.

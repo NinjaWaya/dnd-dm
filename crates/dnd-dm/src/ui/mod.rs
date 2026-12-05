@@ -5,6 +5,7 @@ pub mod dashboard;
 pub mod editors;
 pub mod encounter;
 pub mod map;
+pub mod setting;
 pub mod theme;
 
 use eframe::egui;

@@ -15,3 +15,5 @@
 # source books and notes kept beside the code (PDFs, Word documents)
 /*.pdf
 /*.docx
+# campaign settings (worlds, calendars, timelines) stay on your machine
+/campaigns/

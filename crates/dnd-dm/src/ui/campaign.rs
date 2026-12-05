@@ -9,6 +9,7 @@ pub struct CampaignState {
     pub save_as: String,
     pub new_name: String,
     pub confirm_new: bool,
+    pub setting: crate::ui::setting::SettingUi,
 }
 
 /// Save to `saves/<slug of campaign name>/`. Used by autosave.
@@ -26,6 +27,8 @@ pub fn save_quiet(app: &mut DmApp) -> anyhow::Result<std::path::PathBuf> {
     let dir = app.campaign_dir.clone().unwrap_or_else(|| app.paths.saves_dir.join(&name));
     let mut w = app.world.write().unwrap();
     save::save_campaign(&mut w.campaign, &dir)?;
+    drop(w);
+    crate::ui::setting::save_if_changed(app)?;
     Ok(dir)
 }
 
@@ -51,11 +54,15 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
         {
             let mut w = app.world.write().unwrap();
             let mut changed = false;
+            let has_setting = w.setting.is_some();
             ui.horizontal(|ui| {
                 ui.label("Name");
                 changed |= ui.add(crate::ui::theme::line_edit(&mut w.campaign.name).desired_width(300.0)).changed();
-                ui.label("In-game date/time");
-                changed |= ui.add(crate::ui::theme::line_edit(&mut w.campaign.game_time).desired_width(220.0)).changed();
+                // a campaign in a setting keeps its date in the setting's calendar (below)
+                if !has_setting {
+                    ui.label("In-game date/time");
+                    changed |= ui.add(crate::ui::theme::line_edit(&mut w.campaign.game_time).desired_width(220.0)).changed();
+                }
             });
             ui.label("Description");
             changed |= ui.add(egui::TextEdit::multiline(&mut w.campaign.description).desired_rows(2).desired_width(f32::INFINITY)).changed();
@@ -88,6 +95,7 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
             }
         });
 
+        crate::ui::setting::show(app, ui);
         player_rules(app, ui);
         content_packs(app, ui);
 

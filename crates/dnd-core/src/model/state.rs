@@ -353,6 +353,16 @@ pub struct Campaign {
     /// In-game calendar / clock, free text.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub game_time: String,
+    /// The setting this campaign is played in: a folder under `campaigns/`
+    /// (see `crate::setting`). Empty: none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub setting: String,
+    /// Today, in the setting's calendar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date: Option<crate::setting::GameDate>,
+    /// Setting entities and events this campaign's players have learned of.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub revealed: Vec<String>,
     /// Player devices that have joined, and which character each one plays.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub devices: Vec<Device>,
