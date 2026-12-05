@@ -44,6 +44,58 @@ pub fn feature_options<'a>(lib: &'a Library, tag: &str) -> Vec<&'a Feat> {
     lib.feats.values().filter(|f| !f.hidden && f.tags.iter().any(|t| t == tag)).collect()
 }
 
+/// The option tags of the flexible ability increase some species offer as a
+/// pair of picks: "+2 to one ability" (pick 1) and "+1 to an ability" (pick
+/// up to 3). Together they give +2 and +1 to two different abilities, or +1
+/// to three different ones, never both.
+pub const PLUS_TWO: &str = "ability_plus_two";
+pub const PLUS_ONE: &str = "ability_plus_one_any";
+
+/// The abilities the picked options raise ("str", "dex", ...).
+fn raised_abilities(lib: &Library, ids: &[String]) -> Vec<String> {
+    ids.iter()
+        .filter_map(|id| lib.feats.get(id))
+        .flat_map(|f| f.modifiers.iter().filter_map(|m| m.target.strip_prefix("ability.").map(|a| a.to_string())))
+        .collect()
+}
+
+/// For a feature that offers picks: how many it allows now, and how many
+/// more it needs, given what the character has chosen. A plain feature
+/// allows its own number and needs all of them. The +2 and +1 of a species'
+/// flexible ability increase (same source) depend on each other: with a +2
+/// picked the +1 allows and needs one; with two or more +1s the +2 allows
+/// none; the +2 itself is never needed, as three +1s can stand for it.
+pub fn pick_limit(features: &[crate::sheet::FeatureLine], choices: &BTreeMap<String, Vec<String>>, f: &crate::sheet::FeatureLine) -> (u32, u32) {
+    let count = |name: &str| choices.get(name).map(|v| v.len() as u32).unwrap_or(0);
+    let partner = |tag: &str| features.iter().find(|o| o.options == tag && o.source == f.source && o.picks > 0);
+    let picked = count(&f.name);
+    if f.options == PLUS_TWO {
+        if let Some(one) = partner(PLUS_ONE) {
+            let limit = if count(&one.name) >= 2 { 0 } else { f.picks.min(1) };
+            return (limit, 0);
+        }
+    } else if f.options == PLUS_ONE {
+        if let Some(two) = partner(PLUS_TWO) {
+            let limit = if count(&two.name) > 0 { 1 } else { f.picks };
+            return (limit, limit.saturating_sub(picked));
+        }
+    }
+    (f.picks, f.picks.saturating_sub(picked))
+}
+
+/// Options of a feature that are closed off by what else is chosen: a +1
+/// to the ability the paired +2 already raises (and the other way round).
+pub fn blocked_options(lib: &Library, features: &[crate::sheet::FeatureLine], choices: &BTreeMap<String, Vec<String>>, f: &crate::sheet::FeatureLine) -> Vec<String> {
+    let other = match f.options.as_str() {
+        PLUS_TWO => PLUS_ONE,
+        PLUS_ONE => PLUS_TWO,
+        _ => return Vec::new(),
+    };
+    let Some(p) = features.iter().find(|o| o.options == other && o.source == f.source) else { return Vec::new() };
+    let taken = raised_abilities(lib, choices.get(&p.name).map(|v| v.as_slice()).unwrap_or(&[]));
+    feature_options(lib, &f.options).into_iter().filter(|o| raised_abilities(lib, std::slice::from_ref(&o.id)).iter().any(|a| taken.contains(a))).map(|o| o.id.clone()).collect()
+}
+
 /// "a subclass", "an Arcane Tradition".
 pub fn a_or_an(word: &str) -> String {
     let vowel = word.trim_start().chars().next().map(|c| "aeiouAEIOU".contains(c)).unwrap_or(false);
@@ -972,8 +1024,14 @@ pub fn prepare_player_character(lib: &Library, campaign: &Campaign, player: &str
                 picked.push(id.clone());
             }
         }
-        if picked.len() as u32 > f.picks {
-            return Err(format!("{}: pick at most {}", f.name, f.picks));
+        // a species' +2 and +1 limit each other: +2 and +1, or three +1s
+        let (limit, _) = pick_limit(&sheet.features, &up.choices, f);
+        if picked.len() as u32 > limit {
+            return Err(format!("{}: pick at most {limit}", f.name));
+        }
+        let blocked = blocked_options(lib, &sheet.features, &up.choices, f);
+        if let Some(id) = picked.iter().find(|id| blocked.contains(id)) {
+            return Err(format!("{}: '{id}' raises the same ability as the other increase", f.name));
         }
         if !picked.is_empty() {
             ch.choices.insert(f.name.clone(), picked);
@@ -1079,6 +1137,40 @@ pub fn prepare_player_character(lib: &Library, campaign: &Campaign, player: &str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_species_gives_plus_two_and_plus_one_or_three_plus_ones() {
+        use crate::sheet::FeatureLine;
+        let mut lib = Library::new();
+        for (tag, n, prefix) in [(PLUS_TWO, 2, "two"), (PLUS_ONE, 1, "one")] {
+            for a in ["str", "dex", "con"] {
+                let id = format!("{prefix}_{a}");
+                let modifiers = vec![Modifier { target: format!("ability.{a}"), value: n.to_string(), ..Default::default() }];
+                lib.feats.insert(id.clone(), Feat { id, name: format!("+{n} {a}"), tags: vec!["option".into(), tag.into()], modifiers, ..Default::default() });
+            }
+        }
+        let line = |name: &str, tag: &str, picks: u32| FeatureLine { name: name.into(), source: "Giff".into(), options: tag.into(), picks, ..Default::default() };
+        let features = vec![line("ASI +2", PLUS_TWO, 1), line("ASI +1", PLUS_ONE, 3), line("Fighting Style", "fighting_style", 1)];
+        let mut choices: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let v = |ids: &[&str]| ids.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+
+        // nothing yet: +2 optional, three +1s needed
+        assert_eq!(pick_limit(&features, &choices, &features[0]), (1, 0));
+        assert_eq!(pick_limit(&features, &choices, &features[1]), (3, 3));
+        // a +2: the +1 allows and needs one, not on the same ability
+        choices.insert("ASI +2".into(), v(&["two_str"]));
+        assert_eq!(pick_limit(&features, &choices, &features[1]), (1, 1));
+        assert_eq!(blocked_options(&lib, &features, &choices, &features[1]), v(&["one_str"]));
+        choices.insert("ASI +1".into(), v(&["one_dex"]));
+        assert_eq!(pick_limit(&features, &choices, &features[1]), (1, 0), "+2 and +1: done");
+        // three +1s: no +2
+        choices.remove("ASI +2");
+        choices.insert("ASI +1".into(), v(&["one_str", "one_dex", "one_con"]));
+        assert_eq!(pick_limit(&features, &choices, &features[0]), (0, 0));
+        assert_eq!(pick_limit(&features, &choices, &features[1]), (3, 0), "three +1s: done");
+        // other features keep their own count
+        assert_eq!(pick_limit(&features, &choices, &features[2]), (1, 1));
+    }
 
     fn lib() -> Library {
         let mut lib = Library::new();

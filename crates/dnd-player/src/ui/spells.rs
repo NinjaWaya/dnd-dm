@@ -569,6 +569,103 @@ fn spell_card(ui: &mut egui::Ui, s: &Spell) {
     });
 }
 
+/// More spells to choose from than this, and the builder shows a search box
+/// and folds each spell level away until it is opened.
+const LONG_SPELL_LIST: usize = 30;
+
+/// One list of the builder's spells (cantrips, spellbook, prepared): its
+/// count and what is picked, then the spells by level. In a long list each
+/// level folds open on its own; a tapped spell's description opens right
+/// under its level's buttons and scrolls into view, so it is never a long
+/// way down from the button. `needle` (lowercase) keeps only matching names.
+#[allow(clippy::too_many_arguments)]
+fn spell_group(ui: &mut egui::Ui, title: &str, hint: &str, list: &[&Spell], chosen: &mut Vec<String>, count: usize, max: usize, open: &mut String, needle: &str) {
+    ui.label(egui::RichText::new(format!("{title}  {count} of {max}")).strong().color(if count == max { theme::GOOD } else { theme::ORANGE }));
+    if !hint.is_empty() {
+        ui.label(theme::muted(hint).small());
+    }
+    // what is picked, by name, so it shows without opening every level
+    let picked: Vec<&str> = list.iter().filter(|s| chosen.contains(&s.id)).map(|s| s.name.as_str()).collect();
+    if !picked.is_empty() && list.len() > LONG_SPELL_LIST {
+        ui.label(theme::accent(format!("Picked: {}", picked.join(", "))).small());
+    }
+    let shown: Vec<&Spell> = list.iter().copied().filter(|s| needle.is_empty() || s.name.to_lowercase().contains(needle)).collect();
+    if shown.is_empty() {
+        ui.label(theme::muted("No spell here matches the search.").small());
+        ui.add_space(6.0);
+        return;
+    }
+    let mut levels: Vec<u32> = shown.iter().map(|s| s.level).collect();
+    levels.dedup();
+    let fold = list.len() > LONG_SPELL_LIST && levels.len() > 1;
+    let scroll_id = egui::Id::new("builder_spell_scroll");
+    for level in levels {
+        let here: Vec<&Spell> = shown.iter().copied().filter(|s| s.level == level).collect();
+        let body = |ui: &mut egui::Ui, open: &mut String, chosen: &mut Vec<String>| {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().button_padding = egui::vec2(10.0, 7.0);
+                for s in &here {
+                    let on = chosen.contains(&s.id);
+                    let label = if s.level > 0 && !fold { format!("{} · L{}", s.name, s.level) } else { s.name.clone() };
+                    let text = egui::RichText::new(label).size(15.0).color(if on { egui::Color32::BLACK } else { theme::TEXT });
+                    let fill = if on { theme::ORANGE } else if *open == s.id { theme::CARD_HI } else { theme::CARD };
+                    let mut b = egui::Button::new(text).fill(fill);
+                    if *open == s.id && !on {
+                        b = b.stroke(egui::Stroke::new(1.5_f32, theme::ORANGE));
+                    }
+                    if ui.add(b).clicked() {
+                        if on {
+                            chosen.retain(|x| x != &s.id);
+                        } else if count < max {
+                            chosen.push(s.id.clone());
+                        }
+                        *open = s.id.clone();
+                        ui.ctx().data_mut(|d| d.insert_temp(scroll_id, s.id.clone()));
+                    }
+                }
+            });
+            // the description of the tapped spell, under its own level
+            if let Some(s) = here.iter().find(|s| &s.id == open) {
+                let r = theme::card().show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        ui.label(egui::RichText::new(&s.name).strong());
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.small_button("✕").on_hover_text("Hide the description").clicked() {
+                                open.clear();
+                            }
+                        });
+                    });
+                    let e = effect(s);
+                    if !e.is_empty() {
+                        ui.label(theme::accent(e).small());
+                    }
+                    details(ui, s);
+                });
+                // just tapped: bring the description into view, wherever the list moved
+                if ui.ctx().data(|d| d.get_temp::<String>(scroll_id)).as_deref() == Some(s.id.as_str()) {
+                    r.response.scroll_to_me(None);
+                    ui.ctx().data_mut(|d| d.remove_temp::<String>(scroll_id));
+                }
+            }
+        };
+        if fold {
+            let n = here.iter().filter(|s| chosen.contains(&s.id)).count();
+            let head = if n > 0 { format!("{}  ·  {} spells  ·  {n} picked", level_name(level), here.len()) } else { format!("{}  ·  {} spells", level_name(level), here.len()) };
+            let mut h = egui::CollapsingHeader::new(egui::RichText::new(head).size(15.0).color(if n > 0 { theme::ORANGE } else { theme::TEXT })).id_salt(("spell_level", title, level));
+            // a search keeps every level open; a spell just tapped opens its own
+            let tapped: Option<String> = ui.ctx().data(|d| d.get_temp(scroll_id));
+            if !needle.is_empty() || here.iter().any(|s| Some(&s.id) == tapped.as_ref()) {
+                h = h.open(Some(true));
+            }
+            h.show(ui, |ui| body(ui, open, chosen));
+        } else {
+            body(ui, open, chosen);
+        }
+    }
+    ui.add_space(6.0);
+}
+
 pub fn builder_section(ui: &mut egui::Ui, lib: &Library, draft: &mut Character, sheet: &Sheet, open: &mut String, free: bool) -> Vec<String> {
     if sheet.spellcasting.is_empty() {
         draft.spells.known.clear();
@@ -589,39 +686,23 @@ pub fn builder_section(ui: &mut egui::Ui, lib: &Library, draft: &mut Character, 
     let is_cantrip = |id: &String| lib.spells.get(id).map(|s| s.level == 0).unwrap_or(false);
 
     theme::section(ui, "Spells");
-    let group = |ui: &mut egui::Ui, title: &str, hint: &str, list: Vec<&Spell>, chosen: &mut Vec<String>, count: usize, max: usize, open: &mut String| {
-        ui.label(egui::RichText::new(format!("{title}  {count} of {max}")).strong().color(if count == max { theme::GOOD } else { theme::ORANGE }));
-        if !hint.is_empty() {
-            ui.label(theme::muted(hint).small());
-        }
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().button_padding = egui::vec2(10.0, 7.0);
-            for s in &list {
-                let on = chosen.contains(&s.id);
-                let label = if s.level > 0 { format!("{} · L{}", s.name, s.level) } else { s.name.clone() };
-                let text = egui::RichText::new(label).size(15.0).color(if on { egui::Color32::BLACK } else { theme::TEXT });
-                if ui.add(egui::Button::new(text).fill(if on { theme::ORANGE } else { theme::CARD })).clicked() {
-                    if on {
-                        chosen.retain(|x| x != &s.id);
-                    } else if count < max {
-                        chosen.push(s.id.clone());
-                    }
-                    *open = s.id.clone();
-                }
+    // a search box once the lists get long (a high-level cleric prepares from 100+)
+    let filter_id = egui::Id::new("builder_spell_filter");
+    let mut filter: String = ui.ctx().data(|d| d.get_temp(filter_id)).unwrap_or_default();
+    // what can be learned, or prepared from the whole class list (cleric, druid)
+    let long = all.iter().filter(|s| allowed(s)).count() > LONG_SPELL_LIST || play::spells_available(lib, draft, sheet).len() > LONG_SPELL_LIST;
+    if long {
+        ui.horizontal(|ui| {
+            ui.add(egui::TextEdit::singleline(&mut filter).hint_text("🔍 Find a spell").desired_width(ui.available_width() - 40.0));
+            if !filter.is_empty() && ui.button("✕").on_hover_text("Clear the search").clicked() {
+                filter.clear();
             }
         });
-        if let Some(s) = list.iter().find(|s| &s.id == open) {
-            theme::card().show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.label(egui::RichText::new(&s.name).strong());
-                let e = effect(s);
-                if !e.is_empty() {
-                    ui.label(theme::accent(e).small());
-                }
-                details(ui, s);
-            });
-        }
-        ui.add_space(6.0);
+        ui.ctx().data_mut(|d| d.insert_temp(filter_id, filter.clone()));
+    }
+    let needle = if long { filter.trim().to_lowercase() } else { String::new() };
+    let group = |ui: &mut egui::Ui, title: &str, hint: &str, list: Vec<&Spell>, chosen: &mut Vec<String>, count: usize, max: usize, open: &mut String| {
+        spell_group(ui, title, hint, &list, chosen, count, max, open, &needle);
     };
 
     // cantrips

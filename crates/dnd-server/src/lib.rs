@@ -373,7 +373,8 @@ async fn sheet_html(State(st): State<AppState>, Path(id): Path<String>, headers:
     let w = st.world.read().unwrap();
     let dm = dm_authorized(&w, &headers, &q);
     match w.sheet(&id) {
-        Some(s) => Html(dnd_core::export::character_sheet_html(&if dm { s } else { s.player_view() }, &w.library)).into_response(),
+        // the 5E sheet; personality and story only for the DM
+        Some(s) => Html(if dm { dnd_core::classic_sheet::classic_sheet_html(&s, w.campaign.character(&id), None, &w.library) } else { dnd_core::classic_sheet::classic_sheet_html(&s.player_view(), None, None, &w.library) }).into_response(),
         None => err(StatusCode::NOT_FOUND, "no such character"),
     }
 }

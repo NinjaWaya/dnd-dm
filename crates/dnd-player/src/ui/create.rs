@@ -1305,19 +1305,25 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
             let options = builder::feature_options(lib, &f.options);
             let mut picked: Vec<String> = app.draft.choices.get(&f.name).cloned().unwrap_or_default();
             picked.retain(|id| options.iter().any(|o| &o.id == id));
+            // a species' +2 and +1 limit each other: +2 and +1 to different abilities, or three +1s
+            let (limit, _) = builder::pick_limit(&sheet.features, &app.draft.choices, f);
+            let blocked = builder::blocked_options(lib, &sheet.features, &app.draft.choices, f);
+            picked.retain(|id| !blocked.contains(id));
+            picked.truncate(limit as usize);
             theme::card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(egui::RichText::new(format!("{} · pick {}", f.name, f.picks)).strong().size(16.0));
+                let heading = if limit == 0 { format!("{} · not with more than one +1", f.name) } else { format!("{} · pick {limit}", f.name) };
+                ui.label(egui::RichText::new(heading).strong().size(16.0));
                 if !f.description.is_empty() {
                     ui.label(theme::muted(&f.description).small());
                 }
                 let note_id = egui::Id::new(("rule_note", &f.name));
                 if options.len() > LONG_LIST {
                     // a long list (feats): one drop-down per pick
-                    for slot in 0..f.picks as usize {
+                    for slot in 0..limit as usize {
                         let cur = picked.get(slot).cloned().unwrap_or_default();
                         let mut list: Vec<(String, String, Option<String>)> = vec![(String::new(), "— none yet —".to_string(), None)];
-                        list.extend(options.iter().filter(|o| o.id == cur || !picked.contains(&o.id)).map(|o| (o.id.clone(), o.name.clone(), dnd_core::requirements::feat_failure(&renv, o))));
+                        list.extend(options.iter().filter(|o| o.id == cur || (!picked.contains(&o.id) && !blocked.contains(&o.id))).map(|o| (o.id.clone(), o.name.clone(), dnd_core::requirements::feat_failure(&renv, o))));
                         let tapped = dropdown(ui, ("choice_pick", &f.name, slot), &cur, "Choose…", &list, &|id| opts.setting(dnd_core::Kind::Feat, id).to_string());
                         if let Some((new, _, why)) = tapped.and_then(|t| list.iter().find(|(i, _, _)| *i == t)) {
                             match why {
@@ -1347,9 +1353,9 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
                         ui.spacing_mut().button_padding = egui::vec2(12.0, 8.0);
                         for o in &options {
                             let on = picked.contains(&o.id);
-                            let full = picked.len() as u32 >= f.picks;
+                            let full = picked.len() as u32 >= limit;
                             let why = dnd_core::requirements::feat_failure(&renv, o);
-                            let r = ui.add_enabled(on || !full, egui::Button::new(egui::RichText::new(&o.name).size(15.0)).selected(on));
+                            let r = ui.add_enabled(on || (!full && !blocked.contains(&o.id)), egui::Button::new(egui::RichText::new(&o.name).size(15.0)).selected(on));
                             if why.is_some() {
                                 theme::red_outline(ui, r.rect);
                             }
@@ -1383,13 +1389,15 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
                     }
                 }
             });
-            if (picked.len() as u32) < f.picks {
-                choices_open.push(format!("{} ({} more)", f.name, f.picks - picked.len() as u32));
-            }
             if picked.is_empty() {
                 app.draft.choices.remove(&f.name);
             } else {
                 app.draft.choices.insert(f.name.clone(), picked);
+            }
+            // how many more it needs, with this pick counted (the +1 needs one with a +2, three without)
+            let (_, needed) = builder::pick_limit(&sheet.features, &app.draft.choices, f);
+            if needed > 0 {
+                choices_open.push(format!("{} ({needed} more)", f.name));
             }
         }
     }
@@ -1564,10 +1572,12 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
                     ui.horizontal_wrapped(|ui| {
                         for k in ABILITY_KEYS {
                             let n = adv.ability_increases.get(k).copied().unwrap_or(0);
-                            let text = if n > 0 { format!("{} +{n}", k.to_uppercase()) } else { k.to_uppercase() };
-                            if ui.add_enabled(spent < 2 || n > 0, egui::Button::new(egui::RichText::new(text).size(15.0)).selected(n > 0).min_size(egui::vec2(52.0, 36.0))).clicked() {
-                                // tap to add a point; tap again when the two points are spent to take it back
-                                if spent < 2 {
+                            // a score at its maximum (20, or 24 for a Primal Champion) takes no more points
+                            let room = sheet.ability_max.get(k).copied().unwrap_or(dnd_core::sheet::ABILITY_MAX) - sheet.ability_uncapped.get(k).copied().unwrap_or(0);
+                            let text = if n > 0 { format!("{} +{n}", k.to_uppercase()) } else if room <= 0 { format!("{} max", k.to_uppercase()) } else { k.to_uppercase() };
+                            if ui.add_enabled((spent < 2 && room > 0) || n > 0, egui::Button::new(egui::RichText::new(text).size(15.0)).selected(n > 0).min_size(egui::vec2(52.0, 36.0))).clicked() {
+                                // tap to add a point; tap again when the two points are spent (or the score is full) to take it back
+                                if spent < 2 && room > 0 {
                                     adv.ability_increases.insert(k.to_string(), n + 1);
                                 } else {
                                     adv.ability_increases.remove(k);
@@ -1576,6 +1586,17 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
                         }
                     });
                     ui.label(theme::muted(format!("{} of 2 points used", spent.min(2))).small());
+                    let over: Vec<String> = ABILITY_KEYS
+                        .iter()
+                        .filter(|k| adv.ability_increases.contains_key(**k))
+                        .filter_map(|k| {
+                            let max = sheet.ability_max.get(*k).copied()?;
+                            (sheet.ability_uncapped.get(*k).copied()? > max).then(|| format!("{} can't go past {max}", ability_name(k)))
+                        })
+                        .collect();
+                    if !over.is_empty() {
+                        ui.label(egui::RichText::new(format!("{}: points past it are lost.", over.join(", "))).color(theme::BAD).small());
+                    }
                 }
             });
             let done = adv.feat.is_some() || adv.ability_increases.values().sum::<i32>() == 2;

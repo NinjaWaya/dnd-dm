@@ -242,14 +242,14 @@ fn assigned_to(d: &Character, game: &Option<(String, String)>) -> bool {
 /// What a character can be exported as, for printing (or saving as PDF).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExportKind {
-    /// The character sheet.
-    Sheet,
-    /// The sheet, then every feature and spell in full.
-    CheatSheet,
     /// A stat block in the style of the SRD's monsters.
     StatBlock,
     /// The sheet laid out like the usual three-page 5E character sheet.
     Classic,
+    /// The 5E sheet, then every feature and spell in full.
+    ClassicCheat,
+    /// One page for a fight: what the character can do, by what it costs.
+    ActionEconomy,
 }
 
 /// Which character to export: one on this device (by its key), or one the
@@ -783,6 +783,20 @@ impl PlayerApp {
         Some(linked.unwrap_or(Owner::Dm(id)))
     }
 
+    /// Whose picture goes on an exported sheet: the character built here, or
+    /// for one of the DM's, the character built here it came from, if any.
+    fn export_portrait_owner(&self, what: &ExportWhat) -> crate::portrait::Owner {
+        use crate::portrait::Owner;
+        match what {
+            ExportWhat::Local(key) => Owner::Draft(key.clone()),
+            ExportWhat::Dm(id) => std::iter::once((&self.draft_key, &self.draft))
+                .chain(self.shelf.iter().map(|p| (&p.key, &p.draft)))
+                .find(|(k, d)| !k.is_empty() && crate::ui::create::rebuilds(d).as_deref() == Some(id.as_str()))
+                .map(|(k, _)| Owner::Draft(k.clone()))
+                .unwrap_or_else(|| Owner::Dm(id.clone())),
+        }
+    }
+
     /// The picture of `who`, ready to draw, if it has one.
     pub fn portrait(&mut self, ctx: &egui::Context, who: &crate::portrait::Owner) -> Option<egui::TextureHandle> {
         if matches!(who, crate::portrait::Owner::Draft(k) if k.is_empty()) {
@@ -908,12 +922,14 @@ impl PlayerApp {
         let lib = self.builder_lib.take();
         let empty = dnd_core::Library::new();
         let l = lib.as_ref().unwrap_or(&empty);
+        // the character's picture, for the appearance box of the sheet
+        let portrait = crate::portrait::for_print(&self.portrait_path(&self.export_portrait_owner(what)));
         let made = self.export_parts(what, l).map(|(ch, s)| {
             let html = match kind {
-                ExportKind::Sheet => dnd_core::export::character_sheet_html(&s, l),
-                ExportKind::CheatSheet => dnd_core::export::sheet_with_cheat_sheet_html(&s, l),
                 ExportKind::StatBlock => dnd_core::export::stat_block_html(&s, l),
-                ExportKind::Classic => dnd_core::classic_sheet::classic_sheet_html(&s, Some(&ch), l),
+                ExportKind::Classic => dnd_core::classic_sheet::classic_sheet_html(&s, Some(&ch), portrait.as_deref(), l),
+                ExportKind::ClassicCheat => dnd_core::classic_sheet::classic_sheet_with_cheat_sheet_html(&s, Some(&ch), portrait.as_deref(), l),
+                ExportKind::ActionEconomy => dnd_core::action_economy::action_economy_html(&s, l),
             };
             (s, html)
         });
@@ -923,10 +939,10 @@ impl PlayerApp {
             Err(e) => return self.set_status(e, true),
         };
         let suffix = match kind {
-            ExportKind::Sheet => "sheet",
-            ExportKind::CheatSheet => "sheet_and_cheat_sheet",
             ExportKind::StatBlock => "stat_block",
             ExportKind::Classic => "5e_sheet",
+            ExportKind::ClassicCheat => "5e_sheet_and_cheat_sheet",
+            ExportKind::ActionEconomy => "action_economy",
         };
         let base = Character::slug(&s.name);
         let dir = self.store.dir.join("exports");
@@ -2032,9 +2048,11 @@ mod tests {
         let key = app.draft_key.clone();
         let lib = app.builder_lib.take().expect("the built-in content");
         let (ch, s) = app.export_parts(&ExportWhat::Local(key), &lib).unwrap();
-        let html = dnd_core::classic_sheet::classic_sheet_html(&s, Some(&ch), &lib);
+        let html = dnd_core::classic_sheet::classic_sheet_html(&s, Some(&ch), None, &lib);
         assert!(html.contains("Brannoc"));
         assert!(html.contains("My shield was my mother's."), "what the sheet leaves out comes from the character");
+        let cheat = dnd_core::classic_sheet::classic_sheet_with_cheat_sheet_html(&s, Some(&ch), None, &lib);
+        assert!(cheat.starts_with(html.trim_end_matches("</body></html>")) && cheat.contains("cheat sheet"));
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -1,7 +1,10 @@
 //! A printable character sheet laid out like the usual three-page 5E sheet:
 //! the sheet itself (abilities down the left, armor class and hit points in
-//! the middle, personality and features on the right), a page for the
-//! character's looks, story and features in full, and a spell page.
+//! the middle, personality and every feature and feat on the right), a page
+//! for the character's looks and story, and a spell page. Features are one
+//! line each, printed smaller when there are many; with the cheat sheet
+//! ([`classic_sheet_with_cheat_sheet_html`]) their descriptions and the
+//! spells in full follow the sheet.
 //!
 //! It is drawn from scratch as HTML, like the other exports, so no PDF is
 //! needed: every OS can print it, or save it as a PDF from the print screen.
@@ -32,6 +35,7 @@ body { margin: 0; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; c
 .grey { background: #e6e6e6; border-radius: 8px; padding: 6px; }
 .box { background: #fff; border: 1.5px solid #111; border-radius: 8px; padding: 4px 6px; }
 .box > .lab { margin-top: 3px; }
+.box > .lab.head { margin: 0 0 3px; }
 .stack > * + * { margin-top: 7px; }
 .text { font-size: 9px; line-height: 1.3; min-height: 12px; }
 .text p { margin: 0 0 4px; }
@@ -90,9 +94,14 @@ table.atk td { background: #e6e6e6; padding: 2px 4px; height: 17px; }
 .fill > .grow { flex: 1; }
 .box.grow { display: flex; flex-direction: column; min-height: 1.4in; }
 .med { min-height: 3.4in; }
+.portrait { display: block; margin: 0 auto 5px; max-width: 100%; object-fit: contain; border-radius: 6px; }
 .box.grow > .text, .box.grow > .list, .box.grow > .equip { flex: 1; }
 .list { font-size: 9px; line-height: 1.35; margin: 0; padding: 0; list-style: none; }
 .list li { border-bottom: 1px solid #ddd; }
+.list.dense { font-size: 7.5px; line-height: 1.25; }
+.list.two { column-count: 2; column-gap: 8px; font-size: 7px; line-height: 1.2; }
+.list.two li { break-inside: avoid; }
+.list.tiny { font-size: 6.3px; }
 
 .top2 .meta { grid-template-columns: repeat(3, 1fr); }
 .cols2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: start; }
@@ -112,6 +121,16 @@ table.atk td { background: #e6e6e6; padding: 2px 4px; height: 17px; }
 .lvl .h .lab.cantrips { flex: 1; text-align: left; font-size: 9px; }
 .sp { display: flex; gap: 4px; align-items: center; border-bottom: 1px solid #bbb; font-size: 9px; min-height: 15px; margin: 0 6px; }
 .sp:last-child { border-bottom: none; }
+
+/* the cheat sheet after the sheet: features and spells in full, two columns */
+.cheat { column-count: 2; column-gap: 18px; font-family: Georgia, 'Times New Roman', serif; }
+.cheat h1 { column-span: all; font-size: 20px; margin: 0; }
+.cheat > .sub { column-span: all; margin-bottom: 4px; }
+.cheat h2 { font-size: 10.5px; text-transform: uppercase; letter-spacing: 1.5px; border-bottom: 1.5px solid #555; margin: 10px 0 5px; padding-bottom: 1px; break-after: avoid; }
+.cheat .sub { color: #555; font-size: 9px; font-weight: normal; }
+.cheat .feat { font-size: 9.5px; line-height: 1.35; margin-bottom: 7px; }
+.cheat .feat b { display: block; font-size: 10px; }
+.cheat .feat p { margin: 2px 0; }
 "#;
 
 fn esc(s: &str) -> String {
@@ -128,9 +147,10 @@ fn field(value: &str, label: &str) -> String {
     format!("<div class=\"field\"><div class=\"val\">{}</div><div class=\"lab\">{label}</div></div>", esc(value))
 }
 
-/// A box with its label under the text, as the sheet has them.
+/// A box of written text with its title above it, so the title reads as
+/// the heading of what is written (personality traits, ideals, bonds, ...).
 fn text_box(class: &str, body: &str, label: &str) -> String {
-    format!("<div class=\"box {class}\"><div class=\"text\">{body}</div><div class=\"lab\">{label}</div></div>")
+    format!("<div class=\"box {class}\"><div class=\"lab head\">{label}</div><div class=\"text\">{body}</div></div>")
 }
 
 fn header(h: &mut String, name: &str, fields: &[(String, &str)]) {
@@ -162,6 +182,40 @@ fn feature_lines(s: &Sheet) -> Vec<String> {
             format!("<b>{}</b>{}{notes}", esc(&x.name), esc(&picked))
         })
         .collect()
+}
+
+/// The sizes the Features & Traits box on page 1 is printed at, largest
+/// first: its list's class, roughly how many characters fit on a line, and
+/// how many lines the box holds. Every feature and feat goes in the box, so
+/// a character with many prints smaller, then in two columns.
+const FEATURE_SIZES: [(&str, usize, usize); 4] = [("", 50, 36), ("dense", 60, 44), ("dense two", 28, 96), ("dense two tiny", 31, 110)];
+
+/// The class of the Features & Traits list: the largest size that holds
+/// them all, judging each feature by how many lines its text wraps to.
+fn feature_list_class(lines: &[String]) -> &'static str {
+    let lengths: Vec<usize> = lines
+        .iter()
+        .map(|l| {
+            // the text without its tags, as it prints
+            let mut text = String::new();
+            let mut tag = false;
+            for c in l.chars() {
+                match c {
+                    '<' => tag = true,
+                    '>' => tag = false,
+                    _ if !tag => text.push(c),
+                    _ => {}
+                }
+            }
+            text.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").chars().count()
+        })
+        .collect();
+    for (class, per_line, room) in FEATURE_SIZES {
+        if lengths.iter().map(|n| n.div_ceil(per_line).max(1)).sum::<usize>() <= room {
+            return class;
+        }
+    }
+    FEATURE_SIZES[FEATURE_SIZES.len() - 1].0
 }
 
 fn page_one(h: &mut String, s: &Sheet, ch: Option<&Character>) {
@@ -294,12 +348,13 @@ fn page_one(h: &mut String, s: &Sheet, ch: Option<&Character>) {
     h.push_str(&text_box("", &get(|c| &c.bonds), "Bonds"));
     h.push_str(&text_box("", &get(|c| &c.flaws), "Flaws"));
     h.push_str("</div>");
-    let feats: String = feature_lines(s).into_iter().map(|l| format!("<li>{l}</li>")).collect();
-    let _ = write!(h, "<div class=\"box grow\"><ul class=\"list\">{feats}</ul><div class=\"lab\">Features &amp; Traits</div></div>");
+    let lines = feature_lines(s);
+    let feats: String = lines.iter().map(|l| format!("<li>{l}</li>")).collect();
+    let _ = write!(h, "<div class=\"box grow\"><ul class=\"list {}\">{feats}</ul><div class=\"lab\">Features &amp; Traits</div></div>", feature_list_class(&lines));
     h.push_str("</div></div></div>");
 }
 
-fn page_two(h: &mut String, s: &Sheet, ch: Option<&Character>) {
+fn page_two(h: &mut String, s: &Sheet, ch: Option<&Character>, portrait: Option<&str>) {
     h.push_str("<div class=\"page full\">");
     let speeds = std::iter::once(format!("{} ft", s.speed)).chain(s.speeds.iter().filter(|(k, _)| k.as_str() != "walk").map(|(k, v)| format!("{k} {v} ft"))).collect::<Vec<_>>().join(", ");
     header(
@@ -315,17 +370,25 @@ fn page_two(h: &mut String, s: &Sheet, ch: Option<&Character>) {
         ],
     );
     h.push_str("<div class=\"cols2\"><div class=\"stack fill\">");
-    h.push_str(&text_box("med", &ch.map(|c| paras(&c.appearance)).unwrap_or_default(), "Character Appearance"));
+    // the picture on top, the written appearance under it, all in the one box:
+    // the more there is written, the smaller the picture, so both fit
+    let written = ch.map(|c| c.appearance.trim().to_string()).unwrap_or_default();
+    let mut look = String::new();
+    if let Some(src) = portrait {
+        let tall = match written.chars().count() {
+            0 => "3.0in",
+            1..=250 => "2.4in",
+            251..=600 => "1.9in",
+            _ => "1.5in",
+        };
+        let _ = write!(look, "<img class=\"portrait\" style=\"max-height:{tall}\" src=\"{}\" alt=\"\">", esc(src));
+    }
+    look.push_str(&paras(&written));
+    h.push_str(&text_box("med", &look, "Character Appearance"));
     h.push_str(&text_box("grow", &ch.map(|c| paras(&c.backstory)).unwrap_or_default(), "Character Backstory"));
     h.push_str("</div><div class=\"stack fill\">");
-    h.push_str(&text_box("", "", "Allies &amp; Organizations"));
-    let mut full = String::new();
-    for x in &s.features {
-        let src = if x.source.is_empty() { String::new() } else { format!(" <span class=\"src\">{}</span>", esc(&x.source)) };
-        let picked = if x.chosen.is_empty() { String::new() } else { format!("<p><i>{}</i></p>", esc(&x.chosen.join(", "))) };
-        let _ = write!(full, "<div class=\"feat\"><b>{}</b>{src}{picked}{}</div>", esc(&x.name), paras(&x.description));
-    }
-    h.push_str(&text_box("grow", &full, "Additional Features &amp; Traits"));
+    // every feature is on page 1, so this side is for writing in by hand
+    h.push_str(&text_box("grow", "", "Allies &amp; Organizations"));
     let attuned: Vec<String> = s.inventory.iter().filter(|i| i.attuned && !i.hidden).map(|i| format!("<p>{} (attuned)</p>", esc(&i.name))).collect();
     h.push_str(&text_box("", &attuned.concat(), "Treasure"));
     h.push_str("</div></div></div>");
@@ -413,16 +476,54 @@ fn page_three(h: &mut String, s: &Sheet, ch: Option<&Character>, lib: &Library) 
 /// The character on a sheet laid out like the usual three-page 5E character
 /// sheet. `ch` gives what the worked-out sheet doesn't have: personality,
 /// ideals, bonds, flaws, appearance and backstory. The spell page is left
-/// out for a character who casts no spells.
-pub fn classic_sheet_html(s: &Sheet, ch: Option<&Character>, lib: &Library) -> String {
+/// out for a character who casts no spells. `portrait` is the character's
+/// picture as an image address ([`picture_src`]), shown at the top of the
+/// appearance box with the written appearance under it.
+pub fn classic_sheet_html(s: &Sheet, ch: Option<&Character>, portrait: Option<&str>, lib: &Library) -> String {
+    let mut h = sheet_pages(s, ch, portrait, lib);
+    h.push_str("</body></html>");
+    h
+}
+
+/// The same sheet, then a cheat sheet after it: every feature with its
+/// description, and every spell the character knows or can prepare (the
+/// whole class list for a cleric or druid) with its description.
+pub fn classic_sheet_with_cheat_sheet_html(s: &Sheet, ch: Option<&Character>, portrait: Option<&str>, lib: &Library) -> String {
+    let mut h = sheet_pages(s, ch, portrait, lib);
+    let _ = write!(h, "<div class=\"page cheat\">{}</div></body></html>", crate::export::cheat_sheet(s, lib));
+    h
+}
+
+/// A picture file's bytes as an image address the sheet can carry inside
+/// itself (`data:image/png;base64,...`), so the page needs no other file.
+/// `mime` is its type, like "image/png".
+pub fn picture_src(mime: &str, bytes: &[u8]) -> String {
+    const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4 + mime.len() + 13);
+    let _ = write!(out, "data:{mime};base64,");
+    for chunk in bytes.chunks(3) {
+        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+        let n = (b[0] as u32) << 16 | (b[1] as u32) << 8 | b[2] as u32;
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(ABC[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+/// The document up to the end of the sheet's pages, left open for more.
+fn sheet_pages(s: &Sheet, ch: Option<&Character>, portrait: Option<&str>, lib: &Library) -> String {
     let mut h = String::new();
     let _ = write!(h, "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>{} - Character Sheet</title><style>{CSS}</style></head><body>", esc(&s.name));
     page_one(&mut h, s, ch);
-    page_two(&mut h, s, ch);
+    page_two(&mut h, s, ch, portrait);
     if !s.spellcasting.is_empty() || !s.spells_known.is_empty() || !s.spells_granted.is_empty() {
         page_three(&mut h, s, ch, lib);
     }
-    h.push_str("</body></html>");
     h
 }
 
@@ -435,15 +536,84 @@ mod tests {
         let mut s = Sheet { name: "Mira <Vale>".into(), class_line: "Wizard 3".into(), ac: 13, hp_max: 17, hp_current: 12, ..Default::default() };
         let ch = Character { personality: "Curious.\n\nToo curious.".into(), bonds: "My spellbook".into(), ..Default::default() };
         let lib = Library::new();
-        let html = classic_sheet_html(&s, Some(&ch), &lib);
+        let html = classic_sheet_html(&s, Some(&ch), None, &lib);
         for label in ["Character Name", "Class &amp; Level", "Saving Throws", "Skills", "Armor Class", "Hit Point Maximum", "Death Saves", "Attacks &amp; Spellcasting", "Equipment", "Personality Traits", "Bonds", "Features &amp; Traits", "Character Backstory"] {
             assert!(html.contains(label), "no {label}");
         }
         assert!(html.contains("Mira &lt;Vale&gt;") && html.contains("Wizard 3") && html.contains("<p>Too curious.</p>"));
         assert!(!html.contains("Spellcasting Class"), "no spell page without spells");
         s.spells_known.push("magic_missile".into());
-        let html = classic_sheet_html(&s, None, &lib);
+        let html = classic_sheet_html(&s, None, None, &lib);
         assert!(html.contains("Spellcasting Class") && html.contains("magic missile"));
         assert_eq!(html.matches("<div class=\"page").count(), 3);
+    }
+
+    #[test]
+    fn the_picture_sits_above_the_written_appearance() {
+        assert_eq!(picture_src("image/png", b"Man"), "data:image/png;base64,TWFu");
+        assert_eq!(picture_src("image/png", b"Ma"), "data:image/png;base64,TWE=");
+        assert_eq!(picture_src("image/png", b"M"), "data:image/png;base64,TQ==");
+        let s = Sheet { name: "Ada".into(), ..Default::default() };
+        let ch = Character { appearance: "Tall, with a crooked grin.".into(), ..Default::default() };
+        let src = picture_src("image/jpeg", b"pic");
+        let html = classic_sheet_html(&s, Some(&ch), Some(&src), &Library::new());
+        let boxed = html.split("Character Appearance").nth(1).unwrap().split("</div></div>").next().unwrap();
+        let (img, text) = (boxed.find("<img class=\"portrait\"").unwrap(), boxed.find("crooked grin").unwrap());
+        assert!(img < text, "the picture first, then what is written: {boxed}");
+        assert!(!classic_sheet_html(&s, Some(&ch), None, &Library::new()).contains("<img"), "no picture, no image");
+    }
+
+    fn feature(name: &str) -> crate::sheet::FeatureLine {
+        crate::sheet::FeatureLine { name: name.into(), source: "Cleric 1".into(), description: format!("What {name} does, at length."), ..Default::default() }
+    }
+
+    #[test]
+    fn every_feature_and_feat_is_one_line_on_page_one() {
+        let few = Sheet { name: "Ada".into(), features: vec![feature("Channel Divinity")], ..Default::default() };
+        let html = classic_sheet_html(&few, None, None, &Library::new());
+        assert!(html.contains("Channel Divinity") && !html.contains("at length"), "no descriptions on the sheet");
+        assert!(html.contains("<ul class=\"list \">") && !html.contains("Additional Features"), "full size, and no box on page 2");
+
+        let mut many = Sheet { name: "Ada".into(), features: (0..60).map(|i| feature(&format!("Feature number {i}"))).collect(), ..Default::default() };
+        many.features.push(crate::sheet::FeatureLine { name: "Tough".into(), source: "Feat".into(), ..Default::default() });
+        let html = classic_sheet_html(&many, None, None, &Library::new());
+        // page 2 starts with the appearance box
+        let (one, two) = html.split_once("Character Appearance").unwrap();
+        assert!(one.contains("Feature number 0<") && one.contains("Feature number 59<") && one.contains("Tough<"));
+        assert!(!two.contains("Feature number") && !two.contains("Tough<"));
+        assert!(one.contains("<ul class=\"list dense two\">"), "many features print smaller, in two columns");
+        for i in 0..60 {
+            assert_eq!(html.matches(&format!("Feature number {i}<")).count(), 1, "feature {i} once");
+        }
+    }
+
+    #[test]
+    fn the_cheat_sheet_has_descriptions_and_the_spells_a_cleric_can_prepare() {
+        let lib = Library::new();
+        let mut s = Sheet { name: "Ada".into(), features: vec![feature("Channel Divinity")], ..Default::default() };
+        let (bless, wish) = (crate::model::Spell { id: "bless".into(), name: "Bless".into(), level: 1, classes: vec!["cleric".into()], description: "Up to three creatures.".into(), ..Default::default() }, crate::model::Spell { id: "wish".into(), name: "Wish".into(), level: 9, classes: vec!["cleric".into()], ..Default::default() });
+        let mut lib = lib;
+        lib.spells.insert(bless.id.clone(), bless);
+        lib.spells.insert(wish.id.clone(), wish);
+        s.spellcasting.push(crate::sheet::SpellcastingBlock { class: "cleric".into(), class_name: "Cleric".into(), max_spell_level: 1, ..Default::default() });
+        let html = classic_sheet_with_cheat_sheet_html(&s, None, None, &lib);
+        let (sheet, cheat) = html.split_once("<div class=\"page cheat\">").unwrap();
+        assert!(!sheet.contains("at length"));
+        assert!(cheat.contains("What Channel Divinity does, at length.") && cheat.contains("Up to three creatures."));
+        assert!(cheat.contains("can prepare") && !cheat.contains("Wish"), "the class list, up to the levels it can cast");
+    }
+
+    #[test]
+    fn the_cheat_sheet_lists_features_in_level_order_then_spells() {
+        let mut lib = Library::new();
+        lib.spells.insert("bless".into(), crate::model::Spell { id: "bless".into(), name: "Bless".into(), level: 1, ..Default::default() });
+        let at = |name: &str, level: u32, action: &str| crate::sheet::FeatureLine { name: name.into(), level, action: action.into(), ..Default::default() };
+        let mut s = Sheet { name: "Ada".into(), features: vec![at("Destroy Undead", 5, "action"), at("Darkvision", 1, ""), at("Warding Flare", 1, "reaction"), at("Tough", 4, "")], ..Default::default() };
+        s.spells_known = vec!["bless".into()];
+        let cheat = classic_sheet_with_cheat_sheet_html(&s, None, None, &lib);
+        let cheat = cheat.split_once("<div class=\"page cheat\">").unwrap().1;
+        let pos = |t: &str| cheat.find(t).unwrap_or_else(|| panic!("{t} missing"));
+        assert!(pos("Darkvision") < pos("Warding Flare") && pos("Warding Flare") < pos("Tough") && pos("Tough") < pos("Destroy Undead") && pos("Destroy Undead") < pos("Bless"));
+        assert!(!cheat.contains("Reactions") && !cheat.contains("Bonus actions"), "no action groups");
     }
 }

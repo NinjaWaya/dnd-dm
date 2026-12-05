@@ -203,9 +203,15 @@ screenshot switches (see [docs/DEVELOPING.md](docs/DEVELOPING.md)).
 - The campaign (characters, encounter, maps, log) autosaves to
   `saves/<campaign>/` about a second after every change and reopens on start.
 - One click exports a character sheet or stat block to print or save as
-  PDF. "5E character sheet" lays the character out like the usual
+  PDF. "Character sheet" lays the character out like the usual
   three-page 5E sheet (abilities and skills, combat, personality, features,
-  then the story and a spell page), with nothing to download.
+  then the picture, looks and story, and a spell page), with nothing to download. Features are
+  one line each there; "Character sheet and cheat sheet" adds every
+  feature in level order and every spell in full after it, with every
+  spell a cleric or druid can prepare. "Action Economy" is one page for a
+  fight: armor class, speed and spellcasting (ability, modifier, save DC)
+  on top, then actions (weapon attacks first), bonus actions, reactions,
+  free actions and the combat features that are always on.
 
 ## Get started
 

@@ -44,213 +44,6 @@ p { margin:4px 0; }
 @media print { body { padding:0; } .nobreak { break-inside:avoid; } @page { margin:12mm; } }
 "#;
 
-/// Full printable character sheet.
-pub fn character_sheet_html(s: &Sheet, lib: &Library) -> String {
-    let mut h = String::new();
-    let _ = write!(
-        h,
-        "<!doctype html><html><head><meta charset=\"utf-8\"><title>{} - Character Sheet</title><style>{CSS}</style></head><body>",
-        esc(&s.name)
-    );
-    let _ = write!(
-        h,
-        "<div class=\"grid cols2\"><div><h1>{}</h1><div class=\"sub\">{} &middot; {} &middot; {}</div><div class=\"sub\">Level {} &middot; {} XP{}</div></div><div class=\"sub\" style=\"text-align:right\">Player: {}<br>Alignment: {}<br>Size: {}</div></div>",
-        esc(&s.name),
-        esc(&s.class_line),
-        esc(&s.species),
-        esc(&s.background),
-        s.level,
-        s.xp,
-        s.next_level_xp.map(|n| format!(" (next level at {n})")).unwrap_or_default(),
-        esc(&s.player),
-        esc(&s.alignment),
-        esc(&s.size)
-    );
-
-    // abilities
-    h.push_str("<h2>Abilities</h2><div class=\"abilities\">");
-    for (k, v) in s.abilities.iter() {
-        let m = s.ability_mods.get(k).copied().unwrap_or(0);
-        let _ = write!(h, "<div class=\"box stat\"><div class=\"small\">{}</div><div class=\"big\">{}</div><div>{}</div></div>", k.to_uppercase(), fmt_bonus(m as i64), v);
-    }
-    h.push_str("</div>");
-
-    // core stats
-    let hd: Vec<String> = s.hit_dice.iter().map(|(d, n)| format!("{n}{d}")).collect();
-    let _ = write!(
-        h,
-        "<div class=\"grid cols3\" style=\"margin-top:12px\">\
-        <div class=\"box stat\"><div class=\"small\">Armor Class</div><div class=\"big\">{}</div><div class=\"note\">{}</div></div>\
-        <div class=\"box stat\"><div class=\"small\">Hit Points</div><div class=\"big\">{} / {}</div><div class=\"note\">temp {} &middot; hit dice {}</div></div>\
-        <div class=\"box stat\"><div class=\"small\">Initiative / Speed / Prof.</div><div class=\"big\">{} / {} ft / {}</div><div class=\"note\">passive Perception {}{}</div></div>\
-        </div>",
-        s.ac,
-        esc(&s.ac_breakdown),
-        s.hp_current,
-        s.hp_max,
-        s.hp_temp,
-        hd.join(" "),
-        fmt_bonus(s.initiative as i64),
-        s.speed,
-        fmt_bonus(s.proficiency_bonus as i64),
-        s.passive_perception,
-        if s.darkvision > 0 { format!(" &middot; darkvision {} ft", s.darkvision) } else { String::new() }
-    );
-
-    // saves + skills
-    h.push_str("<div class=\"grid cols2\" style=\"margin-top:12px\"><div><h2>Saving Throws</h2><table>");
-    for sv in &s.saves {
-        let _ = write!(
-            h,
-            "<tr><td><span class=\"dot{}\"></span>{}</td><td><b>{}</b></td><td class=\"note\">{}</td></tr>",
-            if sv.proficient { " on" } else { "" },
-            esc(&sv.name),
-            fmt_bonus(sv.bonus as i64),
-            esc(&sv.notes.join("; "))
-        );
-    }
-    h.push_str("</table><h2>Attacks</h2><table><tr><th>Name</th><th>Hit</th><th>Damage</th><th>Range</th></tr>");
-    for a in &s.attacks {
-        let _ = write!(
-            h,
-            "<tr><td>{}<div class=\"note\">{}</div></td><td><b>{}</b></td><td>{} {}</td><td>{}</td></tr>",
-            esc(&a.name),
-            esc(&a.notes.join("; ")),
-            fmt_bonus(a.bonus as i64),
-            esc(&a.damage),
-            esc(&a.damage_type),
-            esc(&a.range)
-        );
-    }
-    h.push_str("</table>");
-    if !s.spellcasting.is_empty() {
-        h.push_str("<h2>Spellcasting</h2><table><tr><th>Class</th><th>Ability</th><th>Attack</th><th>DC</th><th>Prepared</th></tr>");
-        for sc in &s.spellcasting {
-            let _ = write!(
-                h,
-                "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
-                esc(&sc.class_name),
-                sc.ability.to_uppercase(),
-                fmt_bonus(sc.attack_bonus as i64),
-                sc.save_dc,
-                sc.prepared_max.map(|p| p.to_string()).unwrap_or_else(|| "-".into())
-            );
-        }
-        h.push_str("</table><div class=\"sub\">Slots: ");
-        for (i, n) in s.spell_slots.iter().enumerate() {
-            if *n > 0 {
-                let used = s.spell_slots_used.get(i).copied().unwrap_or(0);
-                let _ = write!(h, "L{} {}/{} &nbsp;", i + 1, n - used.min(*n), n);
-            }
-        }
-        if let Some((n, l)) = s.pact_slots {
-            let _ = write!(h, "Pact {n} × level {l}");
-        }
-        h.push_str("</div>");
-        if !s.spells_prepared.is_empty() || !s.spells_known.is_empty() {
-            h.push_str("<table><tr><th>Spell</th><th>Lvl</th><th>Time</th><th>Range</th><th>Prep</th></tr>");
-            let mut ids: Vec<&String> = s.spells_known.iter().chain(s.spells_prepared.iter()).collect();
-            ids.sort();
-            ids.dedup();
-            for id in ids {
-                let (name, lvl, time, range) = match lib.spells.get(id) {
-                    Some(sp) => (sp.name.clone(), sp.level.to_string(), sp.casting_time.clone(), sp.range.clone()),
-                    None => (id.clone(), "?".into(), String::new(), String::new()),
-                };
-                let _ = write!(
-                    h,
-                    "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
-                    esc(&name),
-                    lvl,
-                    esc(&time),
-                    esc(&range),
-                    if s.spells_prepared.contains(id) { "✓" } else { "" }
-                );
-            }
-            h.push_str("</table>");
-        }
-    }
-    h.push_str("</div><div><h2>Skills</h2><table>");
-    for sk in &s.skills {
-        let _ = write!(
-            h,
-            "<tr><td><span class=\"dot{}\"></span>{}{}</td><td class=\"sub\">{}</td><td><b>{}</b></td><td class=\"note\">{}</td></tr>",
-            if sk.proficient { " on" } else { "" },
-            esc(&sk.name),
-            if sk.expertise { " ★" } else { "" },
-            sk.ability.to_uppercase(),
-            fmt_bonus(sk.bonus as i64),
-            esc(&sk.notes.join("; "))
-        );
-    }
-    h.push_str("</table></div></div>");
-
-    // proficiencies
-    let p = &s.proficiencies;
-    let _ = write!(
-        h,
-        "<h2>Proficiencies &amp; Languages</h2><div class=\"sub\"><b>Armor:</b> {} &nbsp; <b>Weapons:</b> {} &nbsp; <b>Tools:</b> {} &nbsp; <b>Languages:</b> {}</div>",
-        esc(&p.armor.join(", ")),
-        esc(&p.weapons.join(", ")),
-        esc(&p.tools.join(", ")),
-        esc(&p.languages.join(", "))
-    );
-
-    // features
-    h.push_str("<h2>Features &amp; Traits</h2><div class=\"grid cols2\">");
-    for f in &s.features {
-        let _ = write!(
-            h,
-            "<div class=\"feat nobreak\"><b>{} <span class=\"sub\">({}{})</span></b>{}</div>",
-            esc(&f.name),
-            esc(&f.source),
-            f.uses.map(|u| format!(", {u} uses/{}", if f.recharge.is_empty() { "rest" } else { &f.recharge })).unwrap_or_default(),
-            para(&f.description)
-        );
-    }
-    h.push_str("</div>");
-
-    // inventory
-    let _ = write!(
-        h,
-        "<h2>Equipment</h2><table><tr><th>Item</th><th>Qty</th><th>Wt</th><th>Eq.</th><th>Notes</th></tr>"
-    );
-    for i in &s.inventory {
-        let _ = write!(
-            h,
-            "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}{}</td><td>{}</td></tr>",
-            esc(&i.name),
-            i.qty,
-            i.weight * i.qty as f64,
-            if i.equipped { "✓" } else { "" },
-            if i.attuned { " (attuned)" } else { "" },
-            esc(&i.notes)
-        );
-    }
-    let c = &s.currency;
-    let _ = write!(
-        h,
-        "</table><div class=\"sub\">Weight {} / {} lb &nbsp; Coins: {} cp, {} sp, {} ep, {} gp, {} pp</div>",
-        s.total_weight, s.carrying_capacity, c.cp, c.sp, c.ep, c.gp, c.pp
-    );
-
-    if !s.other.is_empty() {
-        h.push_str("<h2>Other</h2><table>");
-        for (k, v) in &s.other {
-            let _ = write!(h, "<tr><td>{}</td><td>{}</td></tr>", esc(k), v);
-        }
-        h.push_str("</table>");
-    }
-    if !s.warnings.is_empty() {
-        h.push_str("<h2>Warnings</h2>");
-        for w in &s.warnings {
-            let _ = write!(h, "<div class=\"warn\">{}</div>", esc(w));
-        }
-    }
-    h.push_str("</body></html>");
-    h
-}
-
 /// Printable stat block for a creature.
 pub fn creature_html(c: &Creature) -> String {
     let mut h = String::new();
@@ -333,7 +126,7 @@ fn level_heading(level: u32) -> String {
 
 /// The spells a character has (known, prepared and granted), by level then
 /// name, each with how it is held: "prepared", "always prepared" or "".
-fn character_spells<'a>(s: &Sheet, lib: &'a Library) -> Vec<(&'a crate::model::Spell, &'static str)> {
+pub(crate) fn character_spells<'a>(s: &Sheet, lib: &'a Library) -> Vec<(&'a crate::model::Spell, &'static str)> {
     let mut ids: Vec<&String> = s.spells_known.iter().chain(&s.spells_prepared).chain(&s.spells_granted).collect();
     ids.sort();
     ids.dedup();
@@ -355,47 +148,59 @@ fn character_spells<'a>(s: &Sheet, lib: &'a Library) -> Vec<(&'a crate::model::S
     out
 }
 
-/// The printable sheet, then a cheat sheet to keep at hand: every feature in
-/// full, grouped by what it costs in a fight, and every spell the character
-/// has with its whole description.
-pub fn sheet_with_cheat_sheet_html(s: &Sheet, lib: &Library) -> String {
-    let mut h = character_sheet_html(s, lib);
-    if let Some(end) = h.rfind("</body>") {
-        h.truncate(end);
+/// The spells for the cheat sheet: the ones the character has, then for a
+/// class that prepares from its whole list (cleric, druid, paladin) every
+/// spell on it they can cast now, marked "can prepare".
+fn cheat_sheet_spells<'a>(s: &Sheet, lib: &'a Library) -> Vec<(&'a crate::model::Spell, &'static str)> {
+    let mut out = character_spells(s, lib);
+    for sp in lib.spells.values().filter(|sp| !sp.hidden && sp.level > 0) {
+        let preparable = s.spellcasting.iter().any(|b| b.spell_limit.is_none() && sp.level <= b.max_spell_level && crate::play::on_list(lib, b, sp));
+        if preparable && !out.iter().any(|(have, _)| have.id == sp.id) {
+            out.push((sp, "can prepare"));
+        }
     }
+    out.sort_by(|a, b| a.0.level.cmp(&b.0.level).then(a.0.name.cmp(&b.0.name)));
+    out
+}
+
+/// The features in the order the character gets them: by level, and in the
+/// sheet's order (species, background, class, feats) within a level.
+fn features_by_level(s: &Sheet) -> Vec<&crate::sheet::FeatureLine> {
+    let mut list: Vec<&crate::sheet::FeatureLine> = s.features.iter().collect();
+    list.sort_by_key(|f| f.level);
+    list
+}
+
+/// " · 2 uses, back after a short rest", or nothing.
+fn uses_note(f: &crate::sheet::FeatureLine) -> String {
+    f.uses.map(|u| format!(" &middot; {u} use{}, back after a {}", if u == 1 { "" } else { "s" }, esc(&f.recharge.replace('_', " ")))).unwrap_or_default()
+}
+
+/// The cheat sheet on its own, to put after a sheet: a heading, every
+/// feature in full in level order, then every spell the character has or
+/// can prepare, by level, with its whole description.
+pub fn cheat_sheet(s: &Sheet, lib: &Library) -> String {
+    let mut h = String::new();
     let _ = write!(
         h,
-        "<div style=\"break-before:page\"></div><h1>{} &mdash; cheat sheet</h1><div class=\"sub\">{} &middot; {} &middot; Level {}</div>",
+        "<h1>{} &mdash; cheat sheet</h1><div class=\"sub\">{} &middot; {} &middot; Level {}</div>",
         esc(&s.name),
         esc(&s.species),
         esc(&s.class_line),
         s.level
     );
 
-    // features, by what using them costs
-    let groups = [
-        ("action", "Actions"),
-        ("bonus_action", "Bonus actions"),
-        ("reaction", "Reactions"),
-        ("free", "Free (no action needed)"),
-        ("passive", "Always on"),
-        ("", "Other features"),
-    ];
-    for (kind, title) in groups {
-        let list: Vec<_> = s.features.iter().filter(|f| f.action == kind).collect();
-        if list.is_empty() {
-            continue;
-        }
-        let _ = write!(h, "<h2>{title}</h2>");
-        for f in list {
-            let uses = f.uses.map(|u| format!(" &middot; {u} use(s), back after a {}", esc(&f.recharge.replace('_', " ")))).unwrap_or_default();
-            let _ = write!(h, "<div class=\"feat nobreak\"><b>{} <span class=\"sub\">({}{uses})</span></b>{}</div>", esc(&f.name), esc(&f.source), para(&f.description));
-        }
+    // every feature and feat, in the order the character gets them
+    if !s.features.is_empty() {
+        h.push_str("<h2>Features &amp; traits</h2>");
+    }
+    for f in features_by_level(s) {
+        let _ = write!(h, "<div class=\"feat nobreak\"><b>{} <span class=\"sub\">({}{})</span></b>{}</div>", esc(&f.name), esc(&f.source), uses_note(f), para(&f.description));
     }
 
     // spells, by level, in full
     let mut level = u32::MAX;
-    for (sp, how) in character_spells(s, lib) {
+    for (sp, how) in cheat_sheet_spells(s, lib) {
         if sp.level != level {
             level = sp.level;
             let _ = write!(h, "<h2>{}</h2>", level_heading(level));
@@ -422,7 +227,6 @@ pub fn sheet_with_cheat_sheet_html(s: &Sheet, lib: &Library) -> String {
         }
         h.push_str("</div>");
     }
-    h.push_str("</body></html>");
     h
 }
 

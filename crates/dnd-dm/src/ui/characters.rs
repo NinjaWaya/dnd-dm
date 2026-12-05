@@ -134,30 +134,29 @@ pub fn show(app: &mut DmApp, ui: &mut egui::Ui) {
                 } else if ui.button("🗑 Delete").clicked() {
                     app.characters.confirm_delete = true;
                 }
-                if ui.button("🖨 Export / print sheet").clicked() {
-                    let html = {
-                        let w = app.world.read().unwrap();
-                        w.sheet(&id).map(|s| dnd_core::export::character_sheet_html(&s, &w.library))
-                    };
-                    if let Some(html) = html {
-                        let path = app.paths.exports_dir.join(format!("{id}_sheet.html"));
-                        match std::fs::write(&path, html) {
-                            Ok(()) => {
-                                let _ = open::that(&path);
-                                app.set_status(format!("Exported {}", path.display()), false);
-                            }
-                            Err(e) => app.set_status(format!("Export failed: {e}"), true),
-                        }
+                // the character laid out like the usual three-page 5E sheet,
+                // alone or with every feature and spell in full after it, and
+                // the one page of what it can do in a fight
+                let classic = [
+                    ("📄 Character sheet", "The character on the classic three-page 5E sheet layout, to print or save as a PDF", "5e_sheet", 0),
+                    ("📄 Character sheet + cheat sheet", "The character sheet, then every feature and spell in full (with every spell a cleric or druid can prepare)", "5e_sheet_and_cheat_sheet", 1),
+                    ("⚔ Action economy", "One page for a fight: AC, speed and spellcasting on top, then actions (with weapons), bonus actions, reactions, free actions and combat features", "action_economy", 2),
+                ];
+                for (label, hover, suffix, kind) in classic {
+                    if !ui.button(label).on_hover_text(hover).clicked() {
+                        continue;
                     }
-                }
-                // the same character laid out like the usual three-page 5E sheet
-                if ui.button("📄 5E character sheet").on_hover_text("The character on the classic three-page 5E sheet layout, to print or save as a PDF").clicked() {
                     let html = {
                         let w = app.world.read().unwrap();
-                        w.sheet(&id).map(|s| dnd_core::classic_sheet::classic_sheet_html(&s, w.campaign.character(&id), &w.library))
+                        let ch = w.campaign.character(&id);
+                        w.sheet(&id).map(|s| match kind {
+                            0 => dnd_core::classic_sheet::classic_sheet_html(&s, ch, None, &w.library),
+                            1 => dnd_core::classic_sheet::classic_sheet_with_cheat_sheet_html(&s, ch, None, &w.library),
+                            _ => dnd_core::action_economy::action_economy_html(&s, &w.library),
+                        })
                     };
                     if let Some(html) = html {
-                        let path = app.paths.exports_dir.join(format!("{id}_5e_sheet.html"));
+                        let path = app.paths.exports_dir.join(format!("{id}_{suffix}.html"));
                         match std::fs::write(&path, html) {
                             Ok(()) => {
                                 let _ = open::that(&path);

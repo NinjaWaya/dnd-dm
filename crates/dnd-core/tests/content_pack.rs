@@ -49,7 +49,7 @@ fn starting_equipment_comes_equipped() {
 }
 
 #[test]
-fn a_character_exports_as_a_sheet_a_cheat_sheet_and_a_stat_block() {
+fn a_character_exports_as_a_5e_sheet_a_cheat_sheet_and_a_stat_block() {
     let lib = Library::load_packs(&[content_dir()]);
     let mut ch = Character::new("vex", "Vex");
     ch.species = "elf".into();
@@ -59,8 +59,8 @@ fn a_character_exports_as_a_sheet_a_cheat_sheet_and_a_stat_block() {
     ch.spells.prepared = vec!["magic_missile".into()];
     ch.inventory = vec![InventoryItem { item: "dagger".into(), qty: 1, equipped: true, ..Default::default() }];
     let s = derive(&ch, &lib);
-    let sheet = dnd_core::export::character_sheet_html(&s, &lib);
-    let cheat = dnd_core::export::sheet_with_cheat_sheet_html(&s, &lib);
+    let sheet = dnd_core::classic_sheet::classic_sheet_html(&s, Some(&ch), None, &lib);
+    let cheat = dnd_core::classic_sheet::classic_sheet_with_cheat_sheet_html(&s, Some(&ch), None, &lib);
     let block = dnd_core::export::stat_block_html(&s, &lib);
     // the cheat sheet is the sheet and more: features and spells in full
     assert!(cheat.len() > sheet.len() && cheat.contains("cheat sheet") && cheat.contains("1st level spells"));

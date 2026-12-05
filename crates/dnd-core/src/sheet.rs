@@ -148,6 +148,16 @@ pub struct Sheet {
     pub alignment: String,
     pub abilities: Abilities,
     pub ability_mods: BTreeMap<String, i32>,
+    /// The highest each ability can be raised to by the character's own
+    /// species, feats, features and improvements: [`ABILITY_MAX`], plus any
+    /// `ability_max.<key>` modifiers (Primal Champion's 24). The DM's own
+    /// modifiers, magic items and a base score the DM set higher go past it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub ability_max: BTreeMap<String, i32>,
+    /// Each ability as the character's own bonuses would make it with no
+    /// maximum: above [`Sheet::ability_max`] means points are going to waste.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub ability_uncapped: BTreeMap<String, i32>,
     pub proficiency_bonus: i32,
     pub saves: Vec<SaveLine>,
     pub skills: Vec<SkillLine>,
@@ -205,10 +215,16 @@ pub struct Sheet {
 
 // ------------------------------------------------------------------ internals
 
+/// The highest an ability score goes from the character's own species,
+/// feats, features and improvements (the DM can go past it).
+pub const ABILITY_MAX: i32 = 20;
+
 #[derive(Debug, Clone)]
 struct Pending {
     m: Modifier,
     source: String,
+    /// From the DM or a magic item: not held to the ability maximum.
+    past_max: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -217,6 +233,7 @@ struct Resolved {
     value: f64,
     source: String,
     text: String,
+    past_max: bool,
 }
 
 struct Engine<'a> {
@@ -278,9 +295,13 @@ impl<'a> Engine<'a> {
     }
 
     fn push_mods(&mut self, mods: &[Modifier], source: &str) {
+        self.push_mods_as(mods, source, false);
+    }
+
+    fn push_mods_as(&mut self, mods: &[Modifier], source: &str, past_max: bool) {
         for m in mods {
             let src = if m.source.is_empty() { source.to_string() } else { m.source.clone() };
-            self.mods.push(Pending { m: m.clone(), source: src });
+            self.mods.push(Pending { m: m.clone(), source: src, past_max });
         }
     }
 
@@ -375,7 +396,8 @@ impl<'a> Engine<'a> {
                     self.grant_spells(&feat.spells);
                     self.features.push((
                         "Feat".into(),
-                        Feature { name: feat.name.clone(), level: 1, description: feat.description.clone(), action: feat.action.clone(), ..Default::default() },
+                        // a feat taken at an improvement is from that level
+                        Feature { name: feat.name.clone(), level: ch.advancements.iter().find(|a| a.feat.as_deref() == Some(feat_id.as_str())).map(|a| a.level).unwrap_or(1), description: feat.description.clone(), action: feat.action.clone(), ..Default::default() },
                     ));
                 }
                 None => self.sheet.warnings.push(format!("unknown feat '{feat_id}'")),
@@ -386,6 +408,7 @@ impl<'a> Engine<'a> {
                 self.mods.push(Pending {
                     m: Modifier::new(format!("ability.{}", norm(k)), ModOp::Add, v.to_string()),
                     source: format!("Level {} ASI", adv.level),
+                    past_max: false,
                 });
             }
         }
@@ -397,10 +420,12 @@ impl<'a> Engine<'a> {
                 if item.requires_attunement && !inv.attuned {
                     continue;
                 }
-                self.push_mods(&item.modifiers, &item.name);
+                // magic items (a Belt of Giant Strength) go past the maximum
+                self.push_mods_as(&item.modifiers, &item.name, true);
             }
         }
-        self.push_mods(&ch.modifiers, "Custom");
+        // and so does whatever the DM gives by hand
+        self.push_mods_as(&ch.modifiers, "Custom", true);
     }
 
     /// Evaluate every pending modifier whose target starts with `prefix`
@@ -449,6 +474,7 @@ impl<'a> Engine<'a> {
                         op: p.m.op,
                         value: 0.0,
                         source: p.source.clone(),
+                        past_max: p.past_max,
                         text: String::new(),
                     });
                     trace.applied = true;
@@ -480,6 +506,7 @@ impl<'a> Engine<'a> {
                                 op: p.m.op,
                                 value: r.value,
                                 source: p.source.clone(),
+                                past_max: p.past_max,
                                 text,
                             });
                         }
@@ -548,9 +575,19 @@ impl<'a> Engine<'a> {
 
         // ---- abilities (first pass: only ability.* modifiers, conditions may use base scores)
         self.resolve("ability.");
+        self.resolve("ability_max.");
         let mut abilities = ch.base_abilities;
         for k in ABILITY_KEYS {
-            let v = self.num(&format!("ability.{k}"), ch.base_abilities.get(k).unwrap_or(10));
+            let base = ch.base_abilities.get(k).unwrap_or(10);
+            // the character's own bonuses stop at the maximum (a base score
+            // the DM set higher stands); the DM's and magic items' go on top
+            let max = self.num(&format!("ability_max.{k}"), ABILITY_MAX).max(base);
+            let list = self.resolved.get(&format!("ability.{k}")).cloned().unwrap_or_default();
+            let (past, own): (Vec<Resolved>, Vec<Resolved>) = list.into_iter().partition(|r| r.past_max);
+            let uncapped = apply_ops(base as f64, &own).round() as i32;
+            let v = apply_ops(uncapped.min(max) as f64, &past).round() as i32;
+            self.sheet.ability_max.insert(k.to_string(), max);
+            self.sheet.ability_uncapped.insert(k.to_string(), uncapped);
             abilities.set(k, v);
             self.env.set(k, v as f64);
             self.env.set(format!("{k}_mod"), ability_mod(v) as f64);
@@ -913,7 +950,7 @@ impl<'a> Engine<'a> {
 
         // ---- unknown targets
         let known_prefixes = [
-            "ability.", "save.", "skill.", "passive.", "ac", "hp.", "initiative", "speed", "darkvision", "attack.",
+            "ability.", "ability_max.", "save.", "skill.", "passive.", "ac", "hp.", "initiative", "speed", "darkvision", "attack.",
             "damage.", "spell.", "proficiency", "carrying_capacity",
         ];
         for (k, list) in &self.resolved {
@@ -1333,6 +1370,44 @@ mod tests {
         assert_eq!(s.skills.iter().find(|k| k.key == "athletics").unwrap().bonus, 6);
         assert_eq!(s.other.get("homebrew.luck"), Some(&3.0));
         assert!(s.ac_breakdown.contains("Ring of Protection"));
+    }
+
+    #[test]
+    fn abilities_stop_at_20_unless_a_feature_or_the_dm_says_otherwise() {
+        let lib = lib();
+        let asi = |level: u32, k: &str| Advancement { level, ability_increases: [(k.to_string(), 2)].into_iter().collect(), ..Default::default() };
+        let mut ch = fighter();
+        ch.base_abilities.con = 17; // 19 with the dwarf's +2
+        ch.advancements = vec![asi(4, "con"), asi(6, "con")];
+        let s = derive(&ch, &lib);
+        assert_eq!((s.abilities.con, s.ability_max["con"], s.ability_uncapped["con"]), (20, 20, 23), "species and improvements stop at 20");
+
+        // Primal Champion: +4 and a maximum of 24
+        ch.modifiers.clear();
+        let mut champ = ch.clone();
+        champ.base_abilities.str = 20;
+        let mut lib2 = lib.clone();
+        lib2.insert(
+            Entry::Feat(Feat {
+                id: "champion".into(),
+                name: "Primal Champion".into(),
+                modifiers: vec![Modifier::new("ability.str", ModOp::Add, "4"), Modifier::new("ability_max.str", ModOp::Add, "4")],
+                ..Default::default()
+            }),
+            None,
+        );
+        champ.feats.push("champion".into());
+        let s = derive(&champ, &lib2);
+        assert_eq!((s.abilities.str, s.ability_max["str"]), (24, 24));
+        assert!(s.other.is_empty(), "ability_max is a known target: {:?}", s.other);
+
+        // the DM's own modifier and a base score the DM typed go past it
+        let mut dm = ch.clone();
+        dm.modifiers.push(Modifier::new("ability.con", ModOp::Add, "2").with_source("Blessing (DM)"));
+        dm.base_abilities.str = 23;
+        let s = derive(&dm, &lib);
+        assert_eq!(s.abilities.con, 22, "20, then the DM's +2");
+        assert_eq!(s.abilities.str, 23, "a base score the DM set stands");
     }
 
     #[test]

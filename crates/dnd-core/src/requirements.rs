@@ -161,9 +161,12 @@ pub fn check_with(lib: &Library, ch: &Character, sheet: &Sheet) -> Vec<Problem> 
     }
 
     // ---- choices
+    let chosen: std::collections::BTreeMap<String, Vec<String>> = sheet.features.iter().filter(|f| !f.chosen.is_empty()).map(|f| (f.name.clone(), f.chosen.clone())).collect();
     for f in sheet.features.iter().filter(|f| !f.options.is_empty()) {
-        if f.chosen.len() as u32 > f.picks {
-            add(Area::Choice, &f.name, format!("{}: {} picked, {} allowed", f.name, f.chosen.len(), f.picks));
+        // a species' +2 and +1 limit each other: +2 and +1, or three +1s
+        let (allowed, _) = crate::builder::pick_limit(&sheet.features, &chosen, f);
+        if f.chosen.len() as u32 > allowed {
+            add(Area::Choice, &f.name, format!("{}: {} picked, {allowed} allowed", f.name, f.chosen.len()));
         }
         for id in &f.chosen {
             match lib.feats.get(id) {

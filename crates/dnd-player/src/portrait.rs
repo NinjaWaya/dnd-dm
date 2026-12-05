@@ -58,6 +58,22 @@ pub fn is_picture(p: &Path) -> bool {
     p.extension().and_then(|e| e.to_str()).map(|e| matches!(e.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "webp")).unwrap_or(false)
 }
 
+/// The kept picture at `path` as an image address for a printed sheet, or
+/// None when there is none. It goes in as a JPEG on white (a kept PNG may be
+/// see-through), which keeps the page small enough to print quickly.
+pub fn for_print(path: &Path) -> Option<String> {
+    let img = image::open(path).ok()?.to_rgba8();
+    let mut flat = image::RgbImage::new(img.width(), img.height());
+    for (x, y, p) in img.enumerate_pixels() {
+        let a = p[3] as u32;
+        let mix = |c: u8| ((c as u32 * a + 255 * (255 - a)) / 255) as u8;
+        flat.put_pixel(x, y, image::Rgb([mix(p[0]), mix(p[1]), mix(p[2])]));
+    }
+    let mut jpeg = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 85).encode_image(&flat).ok()?;
+    Some(dnd_core::classic_sheet::picture_src("image/jpeg", &jpeg))
+}
+
 /// Pictures loaded for drawing, each kept until its file changes.
 #[derive(Default)]
 pub struct Textures {

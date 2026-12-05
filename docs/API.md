@@ -17,7 +17,7 @@ code when one is set: header `X-Join-Code: 1234` or `?code=1234`.
 | PUT | `/api/characters/{id}` | replace it wholesale. DM only: needs the `dm_code`. |
 | POST | `/api/characters` | create; body is a character, `id` optional. DM only: needs the `dm_code`. |
 | GET | `/api/characters/{id}/sheet` | every derived number: abilities, saves, skills, AC, HP, attacks, spellcasting, features, inventory, trace |
-| GET | `/api/characters/{id}/sheet.html` | printable sheet |
+| GET | `/api/characters/{id}/sheet.html` | printable 5E sheet |
 | GET | `/api/encounter` | player-safe view: visible combatants, positions, conditions, current turn; monster HP only if the DM allows |
 | POST | `/api/roll` | `{"formula": "1d20+5"}` → `{total, rolls}` |
 | GET | `/ws` | WebSocket; sends `{"type":"revision","revision":N}` whenever anything changes — then re-fetch what you need |

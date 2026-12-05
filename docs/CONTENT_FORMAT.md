@@ -95,6 +95,7 @@ set → add → mul → max → min.
 | target | effect |
 |--------|--------|
 | `ability.str` … `ability.cha` | ability score (applied first; conditions here may only use base scores and level) |
+| `ability_max.str` … `ability_max.cha` | the highest the character's own bonuses raise that score (20 to start; Primal Champion adds 4). The DM's own modifiers and magic items go past it |
 | `proficiency_bonus` | PB |
 | `save.str` … `save.cha`, `save.all` | saving throw bonus |
 | `skill.<key>`, `skill.all` | skill bonus (`expertise` op doubles PB) |

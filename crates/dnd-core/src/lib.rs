@@ -10,6 +10,7 @@
 
 pub mod api;
 pub mod builder;
+pub mod action_economy;
 pub mod classic_sheet;
 pub mod export;
 pub mod describe;
