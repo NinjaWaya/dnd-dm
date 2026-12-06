@@ -345,6 +345,44 @@ fn stat_line(f: &crate::sheet::FeatureLine) -> String {
     format!("<p class=\"trait\"><b>{}{uses}.</b> {}</p>", esc(&f.name), esc(&f.description).replace("\n\n", " ").replace('\n', " "))
 }
 
+/// True for a trait whose whole effect the stat block's top lines already
+/// give (Hellish Resistance under Damage Resistances, Flight under Speed): all
+/// its modifiers are damage defenses, speeds, darkvision or skill, save and
+/// language proficiencies; or it has none and only states a speed or
+/// darkvision the character has. One with uses, picks or spells always stays.
+fn said_above(f: &crate::sheet::FeatureLine, s: &Sheet) -> bool {
+    if f.uses.is_some() || !f.options.is_empty() || f.spell_choice.is_some() || !f.spells.is_empty() {
+        return false;
+    }
+    let text = f.description.to_lowercase();
+    let sentences = text.trim_end_matches('.').split(". ").count();
+    let source = format!("{}: {}", f.source, f.name);
+    let mods: Vec<&crate::sheet::ModifierTrace> = s.trace.iter().filter(|t| t.source == source).collect();
+    if !mods.is_empty() {
+        // one sentence, all of it numbers above: "You have resistance to fire damage." A
+        // condition or disease immunity (the poisoned condition) isn't shown above, so it stays
+        const SHOWN: [&str; 8] = ["resistance.", "immunity.", "vulnerability.", "speed", "darkvision", "proficiency.skill.", "proficiency.save.", "proficiency.language."];
+        return sentences == 1
+            && !text.contains("condition")
+            && !text.contains("disease")
+            && mods.iter().all(|t| !["note", "advantage", "disadvantage"].contains(&t.op.as_str()) && SHOWN.iter().any(|p| t.target.starts_with(p)));
+    }
+    // no modifiers: a trait that only states a speed ("a flying speed of 50 feet") or darkvision
+    let speed = s.speeds.keys().filter(|m| m.as_str() != "walk").any(|m| {
+        let word = match m.as_str() {
+            "fly" => "flying",
+            "swim" => "swimming",
+            "climb" => "climbing",
+            "burrow" => "burrowing",
+            other => other,
+        };
+        text.contains(&format!("{word} speed"))
+    });
+    let sight = s.darkvision > 0 && text.contains("darkvision");
+    // a longer one says more than the number above
+    sentences <= 2 && (speed || sight)
+}
+
 /// The character as a stat block in the style of the SRD's monsters: the
 /// numbers at the top, then traits, actions, bonus actions and reactions.
 pub fn stat_block_html(s: &Sheet, lib: &Library) -> String {
@@ -425,7 +463,7 @@ pub fn stat_block_html(s: &Sheet, lib: &Library) -> String {
     // don't matter in a fight are left out. A choice shows as the option picked, and the
     // spellcasting features give way to the spellcasting trait below
     let casting = |n: &str| ["spellcasting", "pact magic", "spellbook"].contains(&n.to_lowercase().as_str()) && !s.spellcasting.is_empty();
-    for f in s.features.iter().filter(|f| ["passive", "free"].contains(&f.action.as_str()) && f.options.is_empty() && !casting(&f.name)) {
+    for f in s.features.iter().filter(|f| ["passive", "free"].contains(&f.action.as_str()) && f.options.is_empty() && !casting(&f.name) && !said_above(f, s)) {
         h.push_str(&stat_line(f));
     }
     // spellcasting, as a monster's: ability, DC and attack, then the spells by level with their slots
@@ -543,5 +581,23 @@ mod stat_block_tests {
         assert!(block.contains("<b>Damage Resistances</b> <span>fire, slashing (while raging)</span>"));
         assert!(block.contains("<b>Damage Immunities</b> <span>poison</span>"));
         assert!(block.contains("<b>Fey Touched.</b> Charisma (spell save DC 13, +5 to hit): misty step"));
+
+        // traits the top lines already give are left out: a resistance, a flying speed
+        let trait_of = |name: &str, text: &str| FeatureLine { name: name.into(), source: "Tiefling".into(), action: "passive".into(), description: text.into(), ..Default::default() };
+        let mut s = s;
+        s.features = vec![
+            trait_of("Hellish Resistance", "You have resistance to fire damage."),
+            trait_of("Flight", "You have a flying speed of 50 feet. You can't use it while wearing medium or heavy armor."),
+            trait_of("Danger Sense", "Advantage on Dexterity saving throws against effects you can see."),
+        ];
+        s.speeds.insert("fly".into(), 50);
+        s.trace = vec![
+            crate::sheet::ModifierTrace { target: "resistance.fire".into(), op: "grant".into(), source: "Tiefling: Hellish Resistance".into(), applied: true, ..Default::default() },
+            crate::sheet::ModifierTrace { target: "save.dex".into(), op: "advantage".into(), source: "Tiefling: Danger Sense".into(), applied: true, ..Default::default() },
+        ];
+        let block = super::stat_block_html(&s, &crate::library::Library::new());
+        assert!(!block.contains("Hellish Resistance") && !block.contains("Flight."), "said above already");
+        assert!(block.contains("Danger Sense."), "advantage isn't shown above, so it stays");
+        assert!(block.contains("fly 50"), "the flying speed is in the Speed line: {}", &block[block.find("Speed").unwrap()..][..80]);
     }
 }
