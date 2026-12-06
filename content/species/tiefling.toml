@@ -15,16 +15,19 @@ value = "1"
 
 [[traits]]
 name = "Hellish Resistance"
+modifiers = [{ target = "resistance.fire", op = "grant" }]
 action = "passive"
 description = "You have resistance to fire damage."
 
 [[traits]]
 name = "Infernal Legacy"
+spellcasting_ability = "cha"
 description = "You know the thaumaturgy cantrip. Charisma is your spellcasting ability for these spells."
 spells = ["thaumaturgy"]
 
 [[traits]]
 name = "Infernal Legacy: Hellish Rebuke"
+spellcasting_ability = "cha"
 level = 3
 description = "From 3rd character level you can cast hellish rebuke as a 2nd-level spell once, regaining the use on a long rest."
 uses = "1"
@@ -33,6 +36,7 @@ spells = ["hellish_rebuke"]
 
 [[traits]]
 name = "Infernal Legacy: Darkness"
+spellcasting_ability = "cha"
 level = 5
 description = "From 5th character level you can cast darkness once, regaining the use on a long rest."
 uses = "1"

@@ -1904,6 +1904,10 @@ impl eframe::App for PlayerApp {
                         self.draft.classes.push(dnd_core::ClassLevel { class: c2, level: l2, ..Default::default() });
                     }
                 }
+                // DND_PLAYER_CHOICES="Fortune's Favor=skilled;Skilled=skill_arcana,tool_thieves_tools" makes those picks
+                for (feature, picks) in std::env::var("DND_PLAYER_CHOICES").unwrap_or_default().split(';').filter_map(|s| s.split_once('=')) {
+                    self.draft.choices.insert(feature.trim().to_string(), picks.split(',').map(|p| p.trim().to_string()).collect());
+                }
             }
         }
         if self.builder.is_some() {

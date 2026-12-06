@@ -23,6 +23,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+/// The tag of the options [`Library`] makes from the rules and items
+/// (tools, languages, weapons) rather than reads from a pack.
+pub const GENERATED: &str = "generated";
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PackInfo {
     #[serde(default)]
@@ -227,6 +231,78 @@ impl Library {
                     }
                 }
             }
+        }
+        self.add_choice_options();
+    }
+
+    /// The tools, languages and weapons of the rules and items as options a
+    /// feature can offer (Skilled, Linguist, Weapon Master): feats tagged
+    /// `tool_choice` (and `tool_artisan`, `tool_instrument`, `tool_gaming`,
+    /// `tool_other` by group), `language_choice` and `weapon_choice` (and
+    /// `weapon_simple`, `weapon_martial`). Made again on every run, so they
+    /// follow the rules a later pack brings; a feat a pack writes with the
+    /// same id wins.
+    fn add_choice_options(&mut self) {
+        self.feats.retain(|_, f| !f.tags.iter().any(|t| t == GENERATED));
+        let key = |s: &str| s.trim().to_lowercase().replace([' ', '-'], "_");
+        let id_part = |s: &str| key(s).chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').collect::<String>();
+        let mut made: Vec<Feat> = Vec::new();
+        for (k, name) in ABILITY_KEYS.iter().zip(["Strength", "Dexterity", "Constitution", "Intelligence", "Wisdom", "Charisma"]) {
+            made.push(Feat {
+                id: format!("ability_increase_{k}"),
+                name: format!("+1 {name}"),
+                description: format!("Your {name} score increases by 1 (max 20)."),
+                modifiers: vec![Modifier::new(format!("ability.{k}"), ModOp::Add, "1")],
+                tags: vec!["option".into(), GENERATED.into(), "ability_choice".into(), format!("ability_{k}")],
+                ..Default::default()
+            });
+            // the ability a feat's spells are cast with, when the feat lets the player choose
+            made.push(Feat {
+                id: format!("casting_{k}"),
+                name: name.to_string(),
+                description: format!("You cast this feat's spells with {name}."),
+                tags: vec!["option".into(), GENERATED.into(), "casting_choice".into(), format!("casting_{k}")],
+                ..Default::default()
+            });
+        }
+        for t in &self.rules.tools {
+            let group = if t.group.is_empty() { "other" } else { t.group.as_str() };
+            made.push(Feat {
+                id: format!("tool_{}", id_part(&t.name)),
+                name: t.name.clone(),
+                description: format!("You gain proficiency with {}.", t.name),
+                modifiers: vec![Modifier::new(format!("proficiency.tool.{}", key(&t.name)), ModOp::Grant, "")],
+                tags: vec!["option".into(), GENERATED.into(), "tool_choice".into(), format!("tool_{group}")],
+                ..Default::default()
+            });
+        }
+        for l in &self.rules.languages {
+            made.push(Feat {
+                id: format!("language_{}", id_part(l)),
+                name: l.clone(),
+                description: format!("You can speak, read and write {l}."),
+                modifiers: vec![Modifier::new(format!("proficiency.language.{}", key(l)), ModOp::Grant, "")],
+                tags: vec!["option".into(), GENERATED.into(), "language_choice".into()],
+                ..Default::default()
+            });
+        }
+        for item in self.items.values().filter(|i| !i.hidden && (i.rarity.is_empty() || i.rarity.eq_ignore_ascii_case("common") || i.rarity.eq_ignore_ascii_case("mundane"))) {
+            let Some(w) = &item.weapon else { continue };
+            let cat = w.category.to_lowercase();
+            if cat != "simple" && cat != "martial" {
+                continue;
+            }
+            made.push(Feat {
+                id: format!("weapon_{}", item.id),
+                name: item.name.clone(),
+                description: format!("You are proficient with the {}.", item.name.to_lowercase()),
+                modifiers: vec![Modifier::new(format!("proficiency.weapon.{}", item.id), ModOp::Grant, "")],
+                tags: vec!["option".into(), GENERATED.into(), "weapon_choice".into(), format!("weapon_{cat}")],
+                ..Default::default()
+            });
+        }
+        for f in made {
+            self.feats.entry(f.id.clone()).or_insert(f);
         }
     }
 

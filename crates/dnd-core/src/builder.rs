@@ -39,9 +39,61 @@ pub fn is_option_feat(f: &Feat) -> bool {
     f.tags.iter().any(|t| t == "option")
 }
 
-/// The feats a feature's choice may pick from.
-pub fn feature_options<'a>(lib: &'a Library, tag: &str) -> Vec<&'a Feat> {
-    lib.feats.values().filter(|f| !f.hidden && f.tags.iter().any(|t| t == tag)).collect()
+/// A feature's `options` that offers any general feat (the variant human's
+/// feat); `"feat:lucky,skilled"` offers only the feats named.
+pub const ANY_FEAT: &str = "feat";
+
+/// Whether a feature's choice (`options`) may pick `f`: a feat carrying the
+/// tag, any general feat for [`ANY_FEAT`], or one of the feats listed after
+/// `"feat:"`. Several tags may be given, `"skill_choice,tool_choice"`.
+pub fn option_allows(options: &str, f: &Feat) -> bool {
+    if f.hidden {
+        return false;
+    }
+    if options == ANY_FEAT {
+        return !is_option_feat(f);
+    }
+    if let Some(list) = options.strip_prefix("feat:") {
+        return list.split(',').any(|id| id.trim() == f.id);
+    }
+    options.split(',').map(str::trim).any(|o| f.tags.iter().any(|t| t == o))
+}
+
+/// The feats a feature's choice may pick from, by name.
+pub fn feature_options<'a>(lib: &'a Library, options: &str) -> Vec<&'a Feat> {
+    let mut v: Vec<&Feat> = lib.feats.values().filter(|f| option_allows(options, f)).collect();
+    v.sort_by_key(|f| f.name.to_lowercase());
+    v
+}
+
+/// Options of the feature named `feature` that would give only proficiencies
+/// (skills, tools, languages) the character already has from something else:
+/// a wasted pick, which the builder shows in red and won't take. What the
+/// feature's own picks give doesn't count, so a pick never blocks itself.
+pub fn already_have(lib: &Library, ch: &Character, feature: &str, options: &[&Feat]) -> Vec<String> {
+    let profs = |f: &Feat| -> Vec<String> { f.modifiers.iter().filter(|m| m.op == ModOp::Grant && m.target.starts_with("proficiency.")).map(|m| norm_key(&m.target)).collect() };
+    if !options.iter().any(|f| !profs(f).is_empty()) {
+        return Vec::new();
+    }
+    let mut without = ch.clone();
+    without.choices.remove(feature);
+    let s = crate::sheet::derive(&without, lib);
+    let have = |target: &str| -> bool {
+        if let Some(k) = target.strip_prefix("proficiency.skill.") {
+            s.skills.iter().any(|x| x.key == k && x.proficient)
+        } else if let Some(t) = target.strip_prefix("proficiency.tool.") {
+            s.proficiencies.tools.iter().any(|x| norm_key(x) == t)
+        } else if let Some(l) = target.strip_prefix("proficiency.language.") {
+            s.proficiencies.languages.iter().any(|x| norm_key(x) == l)
+        } else {
+            false
+        }
+    };
+    options.iter().filter(|f| { let p = profs(f); !p.is_empty() && p.iter().all(|t| have(t)) }).map(|f| f.id.clone()).collect()
+}
+
+fn norm_key(s: &str) -> String {
+    s.trim().to_lowercase().replace([' ', '-'], "_")
 }
 
 /// The option tags of the flexible ability increase some species offer as a
@@ -117,7 +169,13 @@ pub fn granted_skills(lib: &Library, ch: &Character, sheet: &crate::sheet::Sheet
     for t in sheet.trace.iter().filter(|t| t.applied && t.op == "grant") {
         if let Some(k) = t.target.strip_prefix("proficiency.skill.") {
             if !out.iter().any(|(x, _)| x == k) {
-                out.push((k.to_string(), t.source.clone()));
+                // a pick's line names the skill: "Skilled: Arcana" is from Skilled
+                let name = lib.rules.skill(k).map(|s| s.name.clone()).unwrap_or_default();
+                let from = match t.source.rsplit_once(": ") {
+                    Some((head, tail)) if !name.is_empty() && tail.eq_ignore_ascii_case(&name) => head.to_string(),
+                    _ => t.source.clone(),
+                };
+                out.push((k.to_string(), from));
             }
         }
     }
@@ -1011,49 +1069,64 @@ pub fn prepare_player_character(lib: &Library, campaign: &Campaign, player: &str
     ch.skill_proficiencies = skills;
     ch.advancements = advancements;
     // choices: only for features this character has, only from that
-    // feature's own options, and no more picks than it allows
-    let sheet = crate::sheet::derive(&ch, lib);
-    for f in sheet.features.iter().filter(|f| !f.options.is_empty()) {
-        let mut picked: Vec<String> = Vec::new();
-        for id in up.choices.get(&f.name).map(|v| v.as_slice()).unwrap_or(&[]) {
-            let ok = lib.feats.get(id).map(|x| !x.hidden && x.tags.iter().any(|t| t == &f.options)).unwrap_or(false);
-            if !ok {
-                return Err(format!("{}: '{id}' is not one of its options", f.name));
+    // feature's own options, and no more picks than it allows. A pick can
+    // bring choices of its own (a background's feat, then that feat's
+    // skills; Magic Initiate's class, then its spells), so look again until
+    // nothing new turns up.
+    let mut checked: Vec<String> = Vec::new();
+    for _ in 0..6 {
+        let sheet = crate::sheet::derive(&ch, lib);
+        let mut more = false;
+        let fresh: Vec<_> = sheet.features.iter().filter(|f| !f.options.is_empty() && !checked.contains(&f.name)).collect();
+        for f in fresh {
+            checked.push(f.name.clone());
+            more = true;
+            let mut picked: Vec<String> = Vec::new();
+            for id in up.choices.get(&f.name).map(|v| v.as_slice()).unwrap_or(&[]) {
+                let ok = lib.feats.get(id).map(|x| option_allows(&f.options, x)).unwrap_or(false);
+                if !ok {
+                    return Err(format!("{}: '{id}' is not one of its options", f.name));
+                }
+                if !picked.contains(id) {
+                    picked.push(id.clone());
+                }
             }
-            if !picked.contains(id) {
-                picked.push(id.clone());
+            // a species' +2 and +1 limit each other: +2 and +1, or three +1s
+            let (limit, _) = pick_limit(&sheet.features, &up.choices, f);
+            if picked.len() as u32 > limit {
+                return Err(format!("{}: pick at most {limit}", f.name));
             }
-        }
-        // a species' +2 and +1 limit each other: +2 and +1, or three +1s
-        let (limit, _) = pick_limit(&sheet.features, &up.choices, f);
-        if picked.len() as u32 > limit {
-            return Err(format!("{}: pick at most {limit}", f.name));
-        }
-        let blocked = blocked_options(lib, &sheet.features, &up.choices, f);
-        if let Some(id) = picked.iter().find(|id| blocked.contains(id)) {
-            return Err(format!("{}: '{id}' raises the same ability as the other increase", f.name));
-        }
-        if !picked.is_empty() {
-            ch.choices.insert(f.name.clone(), picked);
-        }
-    }
-    // spells a feature lets them pick (the high elf's cantrip)
-    for f in sheet.features.iter().filter(|f| f.options.is_empty()) {
-        let Some(sc) = &f.spell_choice else { continue };
-        let mut picked: Vec<String> = Vec::new();
-        for id in up.choices.get(&f.name).map(|v| v.as_slice()).unwrap_or(&[]) {
-            if !lib.spells.get(id).map(|s| sc.allows(s)).unwrap_or(false) {
-                return Err(format!("{}: '{id}' is not {}", f.name, sc.describe()));
+            let blocked = blocked_options(lib, &sheet.features, &up.choices, f);
+            if let Some(id) = picked.iter().find(|id| blocked.contains(id)) {
+                return Err(format!("{}: '{id}' raises the same ability as the other increase", f.name));
             }
-            if !picked.contains(id) {
-                picked.push(id.clone());
+            if !picked.is_empty() {
+                ch.choices.insert(f.name.clone(), picked);
             }
         }
-        if picked.len() as u32 > sc.count {
-            return Err(format!("{}: pick at most {}", f.name, sc.count));
+        // spells a feature lets them pick (the high elf's cantrip)
+        let fresh: Vec<_> = sheet.features.iter().filter(|f| f.options.is_empty() && f.spell_choice.is_some() && !checked.contains(&f.name)).collect();
+        for f in fresh {
+            let Some(sc) = &f.spell_choice else { continue };
+            checked.push(f.name.clone());
+            let mut picked: Vec<String> = Vec::new();
+            for id in up.choices.get(&f.name).map(|v| v.as_slice()).unwrap_or(&[]) {
+                if !lib.spells.get(id).map(|s| sc.allows(s)).unwrap_or(false) {
+                    return Err(format!("{}: '{id}' is not {}", f.name, sc.describe()));
+                }
+                if !picked.contains(id) {
+                    picked.push(id.clone());
+                }
+            }
+            if picked.len() as u32 > sc.count {
+                return Err(format!("{}: pick at most {}", f.name, sc.count));
+            }
+            if !picked.is_empty() {
+                ch.choices.insert(f.name.clone(), picked);
+            }
         }
-        if !picked.is_empty() {
-            ch.choices.insert(f.name.clone(), picked);
+        if !more {
+            break;
         }
     }
     // expertise: from skills they are proficient in (after the picks above,
@@ -1316,7 +1389,7 @@ mod tests {
     fn spell_choices_are_checked() {
         let mut lib = lib();
         let mut rogue = lib.classes.get("rogue").unwrap().clone();
-        rogue.features.push(Feature { name: "Cantrip".into(), level: 1, spell_choice: Some(SpellChoice { count: 1, list: "wizard".into(), level: 0 }), ..Default::default() });
+        rogue.features.push(Feature { name: "Cantrip".into(), level: 1, spell_choice: Some(SpellChoice { count: 1, list: "wizard".into(), level: 0, ..Default::default() }), ..Default::default() });
         lib.insert(Entry::Class(rogue), None);
         let spell = |id: &str, level: u32, class: &str| Spell { id: id.into(), name: id.into(), level, classes: vec![class.into()], ..Default::default() };
         lib.insert(Entry::Spell(spell("fire_bolt", 0, "wizard")), None);
@@ -1335,6 +1408,32 @@ mod tests {
         assert!(with(&["fire_bolt", "light"]).is_err(), "too many picks");
         assert!(with(&["guidance"]).is_err(), "another class's list");
         assert!(with(&["shield"]).is_err(), "not a cantrip");
+    }
+
+    #[test]
+    fn a_feats_own_picks_are_checked_however_deep() {
+        // a race's feat (Magic Initiate), its class (Wizard), then that class's cantrip
+        let mut lib = lib();
+        let mut elf = lib.species.get("elf").unwrap().clone();
+        elf.traits.push(Feature { name: "Elf Feat".into(), options: ANY_FEAT.into(), ..Default::default() });
+        lib.insert(Entry::Species(elf), None);
+        let cantrip = Feature { name: "MI cantrip".into(), spell_choice: Some(SpellChoice { count: 1, level: 0, list: "wizard".into(), ..Default::default() }), ..Default::default() };
+        lib.insert(Entry::Feat(Feat { id: "magic_initiate".into(), name: "Magic Initiate".into(), features: vec![Feature { name: "Magic Initiate".into(), options: "mi_class".into(), ..Default::default() }], ..Default::default() }), None);
+        lib.insert(Entry::Feat(Feat { id: "mi_wizard".into(), name: "Wizard".into(), tags: vec!["option".into(), "mi_class".into()], features: vec![cantrip], ..Default::default() }), None);
+        lib.insert(Entry::Spell(Spell { id: "fire_bolt".into(), name: "Fire Bolt".into(), classes: vec!["wizard".into()], ..Default::default() }), None);
+        lib.insert(Entry::Spell(Spell { id: "guidance".into(), name: "Guidance".into(), classes: vec!["cleric".into()], ..Default::default() }), None);
+        let camp = Campaign::new("T");
+        let with = |cantrip: &str| {
+            let mut up = upload();
+            up.choices.insert("Elf Feat".into(), vec!["magic_initiate".into()]);
+            up.choices.insert("Magic Initiate".into(), vec!["mi_wizard".into()]);
+            up.choices.insert("MI cantrip".into(), vec![cantrip.into()]);
+            prepare_player_character(&lib, &camp, "Sam", &up, &cx(1))
+        };
+        let ch = with("fire_bolt").unwrap();
+        assert_eq!(ch.choices.get("MI cantrip"), Some(&vec!["fire_bolt".to_string()]), "kept: {:?}", ch.choices);
+        assert_eq!(ch.choices.get("Magic Initiate"), Some(&vec!["mi_wizard".to_string()]));
+        assert!(with("guidance").is_err(), "not on the class the feat picked");
     }
 
     #[test]

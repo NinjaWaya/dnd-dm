@@ -169,6 +169,7 @@ fn dots(on: u32) -> String {
 fn feature_lines(s: &Sheet) -> Vec<String> {
     s.features
         .iter()
+        .filter(|x| !x.answered_choice())
         .map(|x| {
             let mut notes: Vec<String> = Vec::new();
             if !x.source.is_empty() {
@@ -268,6 +269,11 @@ fn page_one(h: &mut String, s: &Sheet, ch: Option<&Character>) {
             lines.push(format!("<b>{label}:</b> {}", esc(&list.join(", ").replace('_', " "))));
         }
     }
+    for (label, list) in [("Resistances", &s.damage_resistances), ("Immunities", &s.damage_immunities), ("Vulnerabilities", &s.damage_vulnerabilities)] {
+        if !list.is_empty() {
+            lines.push(format!("<b>{label}:</b> {}", esc(&list.join(", "))));
+        }
+    }
     if s.darkvision > 0 {
         lines.push(format!("<b>Senses:</b> darkvision {} ft, passive Investigation {}, passive Insight {}", s.darkvision, s.passive_investigation, s.passive_insight));
     }
@@ -316,6 +322,9 @@ fn page_one(h: &mut String, s: &Sheet, ch: Option<&Character>) {
     }
     for b in &s.spellcasting {
         let _ = write!(h, "<p>{} spells: save DC {}, {} to hit</p>", esc(&b.class_name), b.save_dc, fmt_bonus(b.attack_bonus as i64));
+    }
+    for g in &s.granted_casting {
+        let _ = write!(h, "<p>{} spells ({}): save DC {}, {} to hit</p>", esc(&g.source), g.ability.to_uppercase(), g.save_dc, fmt_bonus(g.attack_bonus as i64));
     }
     h.push_str("</div><div class=\"lab\">Attacks &amp; Spellcasting</div></div>");
 
@@ -405,11 +414,11 @@ fn page_three(h: &mut String, s: &Sheet, ch: Option<&Character>, lib: &Library) 
         seen.join(" / ")
     };
     h.push_str("<div class=\"page\"><div class=\"top sphead\"><div class=\"namebox\">");
-    let _ = write!(h, "<div class=\"val\">{}</div><div class=\"lab\">Spellcasting Class</div></div><div class=\"meta\">", esc(&join(s.spellcasting.iter().map(|b| b.class_name.clone()).collect())));
+    let _ = write!(h, "<div class=\"val\">{}</div><div class=\"lab\">Spellcasting Class</div></div><div class=\"meta\">", esc(&join(s.spellcasting.iter().map(|b| b.class_name.clone()).chain(s.granted_casting.iter().map(|g| g.source.clone())).collect())));
     for (v, l) in [
-        (join(s.spellcasting.iter().map(|b| b.ability.to_uppercase()).collect()), "Spellcasting Ability"),
-        (join(s.spellcasting.iter().map(|b| b.save_dc.to_string()).collect()), "Spell Save DC"),
-        (join(s.spellcasting.iter().map(|b| fmt_bonus(b.attack_bonus as i64)).collect()), "Spell Attack Bonus"),
+        (join(s.spellcasting.iter().map(|b| b.ability.to_uppercase()).chain(s.granted_casting.iter().map(|g| g.ability.to_uppercase())).collect()), "Spellcasting Ability"),
+        (join(s.spellcasting.iter().map(|b| b.save_dc.to_string()).chain(s.granted_casting.iter().map(|g| g.save_dc.to_string())).collect()), "Spell Save DC"),
+        (join(s.spellcasting.iter().map(|b| fmt_bonus(b.attack_bonus as i64)).chain(s.granted_casting.iter().map(|g| fmt_bonus(g.attack_bonus as i64))).collect()), "Spell Attack Bonus"),
     ] {
         let _ = write!(h, "<div class=\"wide\"><div class=\"big\">{}</div><div class=\"lab\">{l}</div></div>", esc(&v));
     }

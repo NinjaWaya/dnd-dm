@@ -113,8 +113,19 @@ pub fn on_list(lib: &Library, block: &SpellcastingBlock, spell: &Spell) -> bool 
 }
 
 /// The spellcasting block a character would cast this spell with.
-pub fn casting_block<'a>(lib: &Library, sheet: &'a Sheet, spell: &Spell) -> Option<&'a SpellcastingBlock> {
-    sheet.spellcasting.iter().find(|b| on_list(lib, b, spell)).or(sheet.spellcasting.first())
+pub fn casting_block(lib: &Library, sheet: &Sheet, spell: &Spell) -> Option<SpellcastingBlock> {
+    // a spell from a feat or trait with an ability of its own (Fey Touched) casts with that
+    if let Some(g) = sheet.granted_casting.iter().find(|g| g.spells.contains(&spell.id)) {
+        return Some(SpellcastingBlock {
+            class_name: g.source.clone(),
+            ability: g.ability.clone(),
+            attack_bonus: g.attack_bonus,
+            save_dc: g.save_dc,
+            ability_mod: g.ability_mod,
+            ..Default::default()
+        });
+    }
+    sheet.spellcasting.iter().find(|b| on_list(lib, b, spell)).or(sheet.spellcasting.first()).cloned()
 }
 
 /// Spells a character could add to the ones they know, and how many picks
@@ -618,7 +629,7 @@ impl World {
         let sheet = self.sheet(character_id).ok_or("no such character")?;
         let ch = self.campaign.character(character_id).ok_or("no such character")?.clone();
         let spell = self.library.spells.get(spell_id).filter(|s| !s.hidden).ok_or("no such spell")?.clone();
-        let block = casting_block(&self.library, &sheet, &spell).ok_or("this character does not cast spells")?.clone();
+        let block = casting_block(&self.library, &sheet, &spell).ok_or("this character does not cast spells")?;
         let granted = sheet.spells_granted.contains(&spell.id);
         let known = ch.spells.known.contains(&spell.id) || granted;
         if spell.level == 0 {

@@ -170,7 +170,7 @@ pub fn check_with(lib: &Library, ch: &Character, sheet: &Sheet) -> Vec<Problem> 
         }
         for id in &f.chosen {
             match lib.feats.get(id) {
-                Some(feat) if feat.tags.iter().any(|t| t == &f.options) => {
+                Some(feat) if crate::builder::option_allows(&f.options, feat) => {
                     if let Some(why) = feat_failure(&env, feat) {
                         add(Area::Choice, id, why);
                     }

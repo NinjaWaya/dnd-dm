@@ -23,6 +23,13 @@ modifiers = [
 
 [[features]]
 name = "Elemental Affinity"
+modifiers = [
+  { target = "resistance.acid", op = "grant", note = "1 sorcery point, 1 hr", condition = "chose.ancestry_black || chose.ancestry_copper" },
+  { target = "resistance.lightning", op = "grant", note = "1 sorcery point, 1 hr", condition = "chose.ancestry_blue || chose.ancestry_bronze" },
+  { target = "resistance.fire", op = "grant", note = "1 sorcery point, 1 hr", condition = "chose.ancestry_brass || chose.ancestry_gold || chose.ancestry_red" },
+  { target = "resistance.poison", op = "grant", note = "1 sorcery point, 1 hr", condition = "chose.ancestry_green" },
+  { target = "resistance.cold", op = "grant", note = "1 sorcery point, 1 hr", condition = "chose.ancestry_silver || chose.ancestry_white" },
+]
 action = "passive"
 level = 6
 description = "When you cast a spell that deals damage of your ancestry's type, add your Charisma modifier to one damage roll of it. You can also spend 1 sorcery point to gain resistance to that damage type for 1 hour."

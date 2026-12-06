@@ -1,13 +1,9 @@
 id = "skilled"
 name = "Skilled"
-description = "You gain proficiency in any combination of three skills or tools. Edit the targets below to match your picks."
+description = "You gain proficiency in any combination of three skills or tools of your choice."
 
-[[modifiers]]
-target = "proficiency.skill.perception"
-op = "grant"
-[[modifiers]]
-target = "proficiency.skill.survival"
-op = "grant"
-[[modifiers]]
-target = "proficiency.tool.herbalism_kit"
-op = "grant"
+[[features]]
+name = "Skilled"
+description = "Three skills or tools, in any combination."
+options = "skill_choice,tool_choice"
+choose = "3"

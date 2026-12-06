@@ -18,7 +18,7 @@ value = "1"
 name = "Dwarven Resilience"
 action = "passive"
 description = "Advantage on saving throws against poison, and resistance to poison damage."
-modifiers = [{ target = "save.con", op = "advantage", note = "vs. poison" }]
+modifiers = [{ target = "save.con", op = "advantage", note = "vs. poison" }, { target = "resistance.poison", op = "grant" }]
 
 [[traits]]
 name = "Dwarven Combat Training"

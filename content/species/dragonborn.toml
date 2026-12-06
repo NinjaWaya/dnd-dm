@@ -27,5 +27,12 @@ recharge = "short_rest"
 
 [[traits]]
 name = "Damage Resistance"
+modifiers = [
+  { target = "resistance.acid", op = "grant", condition = "chose.ancestry_black || chose.ancestry_copper" },
+  { target = "resistance.lightning", op = "grant", condition = "chose.ancestry_blue || chose.ancestry_bronze" },
+  { target = "resistance.fire", op = "grant", condition = "chose.ancestry_brass || chose.ancestry_gold || chose.ancestry_red" },
+  { target = "resistance.poison", op = "grant", condition = "chose.ancestry_green" },
+  { target = "resistance.cold", op = "grant", condition = "chose.ancestry_silver || chose.ancestry_white" },
+]
 action = "passive"
 description = "You have resistance to the damage type associated with your draconic ancestry."

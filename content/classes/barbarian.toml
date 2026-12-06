@@ -22,7 +22,7 @@ level = 1
 description = "Bonus action, while not wearing heavy armor: for 1 minute you have advantage on Strength checks and saves, add your rage damage to melee weapon attacks using Strength (+2; +3 at 9th level, +4 at 16th), and resist bludgeoning, piercing and slashing damage. You can't cast or concentrate on spells. It ends early if you are knocked out or your turn ends without you attacking a hostile creature or taking damage since your last turn. Unlimited rages at 20th level."
 uses = "if(class.barbarian.level >= 20, 99, if(class.barbarian.level >= 17, 6, if(class.barbarian.level >= 12, 5, if(class.barbarian.level >= 6, 4, if(class.barbarian.level >= 3, 3, 2)))))"
 recharge = "long_rest"
-modifiers = [{ target = "damage.melee", op = "note", note = "+2 rage damage while raging (+3 at 9th, +4 at 16th)" }]
+modifiers = [{ target = "damage.melee", op = "note", note = "+2 rage damage while raging (+3 at 9th, +4 at 16th)" }, { target = "resistance.bludgeoning", op = "grant", note = "while raging" }, { target = "resistance.piercing", op = "grant", note = "while raging" }, { target = "resistance.slashing", op = "grant", note = "while raging" }]
 
 [[features]]
 name = "Unarmored Defense"

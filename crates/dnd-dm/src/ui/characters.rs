@@ -530,13 +530,22 @@ fn build_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, off: &[String
             ui.label(egui::RichText::new(format!("{} background grants: {}", bg.name, bg.skill_proficiencies.join(", "))).weak());
         }
     }
+    // skills the background, race or a feat's pick give: picking them again is wasted
+    let given = dnd_core::builder::granted_skills(lib, ch, &sheet);
     ui.columns(3, |cols| {
         for (i, s) in lib.rules.skills.iter().enumerate() {
             let ui = &mut cols[i % 3];
             let mut on = ch.skill_proficiencies.contains(&s.key);
-            let granted = sheet.skills.iter().find(|k| k.key == s.key).map(|k| k.proficient && !on).unwrap_or(false);
-            let label = format!("{} ({}){}", s.name, s.ability.to_uppercase(), if granted { " (granted)" } else { "" });
-            let r = ui.checkbox(&mut on, label);
+            let from = given.iter().find(|(k, _)| *k == s.key).map(|(_, f)| f.clone());
+            let label = format!("{} ({})", s.name, s.ability.to_uppercase());
+            let r = match &from {
+                // already had: red, and only to be unticked
+                Some(f) => {
+                    let text = egui::RichText::new(format!("{label} (already have, from {f})")).color(super::BAD);
+                    ui.add_enabled(on, egui::Checkbox::new(&mut on, text))
+                }
+                None => ui.checkbox(&mut on, label),
+            };
             flag(ui, &r, reasons(&problems, Area::Skill, &s.key).as_deref());
             if r.changed() {
                 if on {
@@ -883,11 +892,22 @@ fn sheet_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, st: &mut Char
                 ui.label(format!("Pact magic: {n} slots of level {l}"));
             }
         }
+        if !s.granted_casting.is_empty() {
+            heading(ui, "Spells from feats & traits");
+            for g in &s.granted_casting {
+                ui.label(format!("{}: {}", g.source, dnd_core::export::granted_casting_text(g, lib)));
+            }
+        }
         heading(ui, "Proficiencies");
         ui.label(format!("Armor: {}", s.proficiencies.armor.join(", ")));
         ui.label(format!("Weapons: {}", s.proficiencies.weapons.join(", ")));
         ui.label(format!("Tools: {}", s.proficiencies.tools.join(", ")));
         ui.label(format!("Languages: {}", s.proficiencies.languages.join(", ")));
+        for (label, list) in [("Resistances", &s.damage_resistances), ("Immunities", &s.damage_immunities), ("Vulnerabilities", &s.damage_vulnerabilities)] {
+            if !list.is_empty() {
+                ui.label(format!("{label}: {}", list.join(", ")));
+            }
+        }
         if !s.other.is_empty() {
             heading(ui, "Other values");
             for (k, v) in &s.other {
@@ -912,8 +932,9 @@ fn sheet_tab(ui: &mut egui::Ui, ch: &mut Character, lib: &Library, st: &mut Char
     });
 
     heading(ui, "Features & traits");
-    for f in &s.features {
-        ui.collapsing(format!("{} — {}{}", f.name, f.source, f.uses.map(|u| format!(" ({u}× per {})", if f.recharge.is_empty() { "rest" } else { &f.recharge })).unwrap_or_default()), |ui| {
+    for (i, f) in s.features.iter().filter(|f| !f.answered_choice()).enumerate() {
+        // a feat and the pick it asks for can share a name
+        egui::CollapsingHeader::new(format!("{} — {}{}", f.name, f.source, f.uses.map(|u| format!(" ({u}× per {})", if f.recharge.is_empty() { "rest" } else { &f.recharge })).unwrap_or_default())).id_salt(("feature", i)).show(ui, |ui| {
             ui.label(&f.description);
         });
     }

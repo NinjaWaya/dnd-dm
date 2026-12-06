@@ -428,6 +428,16 @@ fn stats_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
     ui.label(format!("Weapons: {}", words(&s.proficiencies.weapons)));
     ui.label(format!("Tools: {}", words(&s.proficiencies.tools)));
     ui.label(format!("Languages: {}", s.proficiencies.languages.join(", ")));
+    for (label, list) in [("Resistances", &s.damage_resistances), ("Immunities", &s.damage_immunities), ("Vulnerabilities", &s.damage_vulnerabilities)] {
+        if !list.is_empty() {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(format!("{label}: {}", list.join(", ")));
+                if label == "Resistances" {
+                    dnd_mapview::help::term(ui, "resistance");
+                }
+            });
+        }
+    }
     if s.darkvision > 0 {
         ui.label(format!("Darkvision {} ft", s.darkvision));
     }
@@ -436,7 +446,7 @@ fn stats_tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
     if !s.features.is_empty() {
         section(ui, "Features & traits");
         ui.label(theme::muted("Tap a feature to read what it does.").small());
-        for f in &s.features {
+        for f in s.features.iter().filter(|f| !f.answered_choice()) {
             feature_card(ui, f);
         }
     }

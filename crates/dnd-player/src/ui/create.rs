@@ -818,6 +818,12 @@ const LONG_LIST: usize = 12;
 /// nothing is picked. `setting` gives an id's setting ("Spelljammer"; "" for
 /// general options): those come last, under a heading per setting.
 fn dropdown(ui: &mut egui::Ui, salt: impl std::hash::Hash, current: &str, prompt: &str, options: &[(String, String, Option<String>)], setting: &dyn Fn(&str) -> String) -> Option<String> {
+    dropdown_locked(ui, salt, current, prompt, options, setting, &[])
+}
+
+/// [`dropdown`] with some options shown in red and not tappable (`locked`:
+/// ids, e.g. a skill the character already has).
+fn dropdown_locked(ui: &mut egui::Ui, salt: impl std::hash::Hash, current: &str, prompt: &str, options: &[(String, String, Option<String>)], setting: &dyn Fn(&str) -> String, locked: &[String]) -> Option<String> {
     let shown = options.iter().find(|(id, _, _)| id == current).map(|(_, n, _)| n.clone()).unwrap_or_else(|| prompt.to_string());
     let mut tapped = None;
     ui.spacing_mut().interact_size.y = ui.spacing().interact_size.y.max(36.0);
@@ -833,6 +839,10 @@ fn dropdown(ui: &mut egui::Ui, salt: impl std::hash::Hash, current: &str, prompt
                     crate::ui::setting_heading(ui, world, gi == 1);
                 }
                 for (id, name, why) in list {
+                    if locked.contains(id) && id != current {
+                        ui.add_enabled(false, egui::SelectableLabel::new(false, egui::RichText::new(format!("{name}  (already have)")).size(16.0).color(theme::BAD)));
+                        continue;
+                    }
                     let text = match why {
                         Some(_) => egui::RichText::new(format!("{name}  ✗")).size(16.0).color(theme::BAD),
                         None if !world.is_empty() => egui::RichText::new(name).size(16.0).color(crate::ui::SETTING_TEXT),
@@ -1291,17 +1301,32 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
         }
     }
 
-    // ------------------------------------------------------------ choices (Class tab)
-    // features that offer a pick: Fighting Style, Metamagic, Draconic Ancestry...
-    let ui = sect(page, &mut hidden, tab == CreateTab::Class);
+    // ------------------------------------------------------------ choices
+    // features that offer a pick: Fighting Style, Metamagic, Draconic Ancestry,
+    // a feat from a background or race... Each sits on the tab of what gives it.
     let mut choices_open: Vec<String> = Vec::new();
+    let mut choice_tabs: Vec<CreateTab> = Vec::new();
     let open: Vec<_> = sheet.features.iter().filter(|f| !f.options.is_empty() && f.picks > 0).collect();
     // spell picks (the high elf's cantrip) live in choices too; their section is further down
     let keep: Vec<String> = open.iter().map(|f| f.name.clone()).chain(sheet.features.iter().filter(|f| f.spell_choice.is_some()).map(|f| f.name.clone())).collect();
     app.draft.choices.retain(|k, _| keep.contains(k));
-    if !open.is_empty() {
+    let tab_of = |f: &dnd_core::sheet::FeatureLine| {
+        if !bg_name.is_empty() && f.source == bg_name {
+            CreateTab::Background
+        } else if !sp_name.is_empty() && f.source == sp_name {
+            CreateTab::Race
+        } else {
+            CreateTab::Class
+        }
+    };
+    for group_tab in [CreateTab::Background, CreateTab::Race, CreateTab::Class] {
+        let group: Vec<_> = open.iter().filter(|f| tab_of(f) == group_tab).copied().collect();
+        if group.is_empty() {
+            continue;
+        }
+        let ui = sect(page, &mut hidden, tab == group_tab);
         theme::section(ui, "Choices");
-        for f in open {
+        for f in group {
             let options = builder::feature_options(lib, &f.options);
             let mut picked: Vec<String> = app.draft.choices.get(&f.name).cloned().unwrap_or_default();
             picked.retain(|id| options.iter().any(|o| &o.id == id));
@@ -1310,6 +1335,8 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
             let blocked = builder::blocked_options(lib, &sheet.features, &app.draft.choices, f);
             picked.retain(|id| !blocked.contains(id));
             picked.truncate(limit as usize);
+            // skills, tools and languages the character already has: a wasted pick
+            let had = builder::already_have(lib, &app.draft, &f.name, &options);
             theme::card().show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 let heading = if limit == 0 { format!("{} · not with more than one +1", f.name) } else { format!("{} · pick {limit}", f.name) };
@@ -1324,7 +1351,7 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
                         let cur = picked.get(slot).cloned().unwrap_or_default();
                         let mut list: Vec<(String, String, Option<String>)> = vec![(String::new(), "— none yet —".to_string(), None)];
                         list.extend(options.iter().filter(|o| o.id == cur || (!picked.contains(&o.id) && !blocked.contains(&o.id))).map(|o| (o.id.clone(), o.name.clone(), dnd_core::requirements::feat_failure(&renv, o))));
-                        let tapped = dropdown(ui, ("choice_pick", &f.name, slot), &cur, "Choose…", &list, &|id| opts.setting(dnd_core::Kind::Feat, id).to_string());
+                        let tapped = dropdown_locked(ui, ("choice_pick", &f.name, slot), &cur, "Choose…", &list, &|id| opts.setting(dnd_core::Kind::Feat, id).to_string(), &had);
                         if let Some((new, _, why)) = tapped.and_then(|t| list.iter().find(|(i, _, _)| *i == t)) {
                             match why {
                                 Some(w) if !free => ui.ctx().data_mut(|d| d.insert_temp(note_id, w.clone())),
@@ -1355,7 +1382,9 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
                             let on = picked.contains(&o.id);
                             let full = picked.len() as u32 >= limit;
                             let why = dnd_core::requirements::feat_failure(&renv, o);
-                            let r = ui.add_enabled(on || (!full && !blocked.contains(&o.id)), egui::Button::new(egui::RichText::new(&o.name).size(15.0)).selected(on));
+                            let have = had.contains(&o.id) && !on;
+                            let label = if have { egui::RichText::new(format!("{}  (already have)", o.name)).size(15.0).color(theme::BAD) } else { egui::RichText::new(&o.name).size(15.0) };
+                            let r = ui.add_enabled(on || (!full && !have && !blocked.contains(&o.id)), egui::Button::new(label).selected(on));
                             if why.is_some() {
                                 theme::red_outline(ui, r.rect);
                             }
@@ -1398,6 +1427,7 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
             let (_, needed) = builder::pick_limit(&sheet.features, &app.draft.choices, f);
             if needed > 0 {
                 choices_open.push(format!("{} ({needed} more)", f.name));
+                choice_tabs.push(group_tab);
             }
         }
     }
@@ -1672,9 +1702,10 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
         ui.label(theme::muted(title));
         for key in options {
             let name = skill_name(key);
+            // the background, race or a feat's pick gives it already: a wasted pick, in red like the feats' picks
             if let Some(from) = given(key) {
-                let mut yes = true;
-                ui.add_enabled(false, egui::Checkbox::new(&mut yes, format!("{name}  (from {from})")));
+                let mut no = false;
+                ui.add_enabled(false, egui::Checkbox::new(&mut no, egui::RichText::new(format!("{name}  (already have, from {from})")).size(16.0).color(theme::BAD)));
                 continue;
             }
             // taken in the other class's list
@@ -1877,8 +1908,10 @@ fn form(app: &mut PlayerApp, page: &mut egui::Ui, opts: &BuilderOptions, lib: &L
     choices_open.extend(feature_spells_open.iter().cloned());
 
     // what the other tabs still need
-    st.open[ix(CreateTab::Class)] += choices_open.len() - feature_spells_open.len();
-    todo.extend(choices_open.iter().filter(|c| !feature_spells_open.contains(c)).map(|c| (Some(CreateTab::Class), c.clone())));
+    for (c, t) in choices_open.iter().zip(&choice_tabs) {
+        st.open[ix(*t)] += 1;
+        todo.push((Some(*t), c.clone()));
+    }
     st.open[ix(CreateTab::Stats)] += skills_short + expertise_short + improvements_open;
     if skills_short > 0 {
         todo.push((Some(CreateTab::Stats), format!("{skills_short} more skill(s)")));

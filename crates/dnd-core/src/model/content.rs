@@ -423,6 +423,18 @@ pub struct Feat {
     /// Hidden from player apps (DM-only content).
     #[serde(default, skip_serializing_if = "is_false")]
     pub hidden: bool,
+    /// What the feat asks the player to choose, as features of its own:
+    /// `[[features]]` with `options`, `spell_choice` or `expertise`, e.g.
+    /// Skilled's `options = "skill_choice,tool_choice"`, `choose = "3"`. They
+    /// apply wherever the feat is taken, and so do the features of an option
+    /// picked through them (Magic Initiate's class, then that class's spells).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub features: Vec<Feature>,
+    /// The ability the feat's spells are cast with, as for a feature: a key
+    /// (`"int"`), or `"choice"` for the ability picked under its features
+    /// (Fey Touched's +1, Strixhaven Initiate's `casting_choice`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub spellcasting_ability: String,
 }
 
 // ------------------------------------------------------------------ spells

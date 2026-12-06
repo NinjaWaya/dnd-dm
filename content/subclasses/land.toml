@@ -30,6 +30,7 @@ description = "Moving through nonmagical difficult terrain costs no extra moveme
 
 [[features]]
 name = "Nature's Ward"
+modifiers = [{ target = "immunity.poison", op = "grant" }]
 action = "passive"
 level = 10
 description = "You can't be charmed or frightened by elementals or fey, and you are immune to poison and disease."

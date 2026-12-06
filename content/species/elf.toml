@@ -41,6 +41,7 @@ modifiers = [
 
 [[traits]]
 name = "Cantrip"
+spellcasting_ability = "int"
 description = "You know one cantrip of your choice from the wizard spell list. Intelligence is your spellcasting ability for it."
 spell_choice = { count = 1, list = "wizard", level = 0 }
 

@@ -166,7 +166,7 @@ fn cheat_sheet_spells<'a>(s: &Sheet, lib: &'a Library) -> Vec<(&'a crate::model:
 /// The features in the order the character gets them: by level, and in the
 /// sheet's order (species, background, class, feats) within a level.
 fn features_by_level(s: &Sheet) -> Vec<&crate::sheet::FeatureLine> {
-    let mut list: Vec<&crate::sheet::FeatureLine> = s.features.iter().collect();
+    let mut list: Vec<&crate::sheet::FeatureLine> = s.features.iter().filter(|f| !f.answered_choice()).collect();
     list.sort_by_key(|f| f.level);
     list
 }
@@ -189,6 +189,18 @@ pub fn cheat_sheet(s: &Sheet, lib: &Library) -> String {
         esc(&s.class_line),
         s.level
     );
+
+    // what the character resists, and the spells feats and traits give with their own ability
+    let defenses = defenses_line(s);
+    if !defenses.is_empty() {
+        let _ = write!(h, "<h2>Defenses</h2><p>{}</p>", esc(&defenses));
+    }
+    if !s.granted_casting.is_empty() {
+        h.push_str("<h2>Spells from feats &amp; traits</h2>");
+        for g in &s.granted_casting {
+            h.push_str(&granted_casting_html(g, lib));
+        }
+    }
 
     // every feature and feat, in the order the character gets them
     if !s.features.is_empty() {
@@ -228,6 +240,35 @@ pub fn cheat_sheet(s: &Sheet, lib: &Library) -> String {
         h.push_str("</div>");
     }
     h
+}
+
+/// "Resistances: fire. Immunities: poison." for the sheet's damage defenses
+/// (empty when it has none).
+pub fn defenses_line(s: &Sheet) -> String {
+    let mut parts = Vec::new();
+    for (label, list) in [("Resistances", &s.damage_resistances), ("Immunities", &s.damage_immunities), ("Vulnerabilities", &s.damage_vulnerabilities)] {
+        if !list.is_empty() {
+            parts.push(format!("{label}: {}.", list.join(", ")));
+        }
+    }
+    parts.join(" ")
+}
+
+/// One feat's or trait's spells with what they're cast with: "Fey Touched.
+/// Intelligence (spell save DC 13, +5 to hit): misty step, sleep."
+pub fn granted_casting_text(g: &crate::sheet::GrantedCasting, lib: &Library) -> String {
+    let names: Vec<String> = g.spells.iter().map(|id| lib.spells.get(id).map(|sp| sp.name.to_lowercase()).unwrap_or_else(|| id.replace('_', " "))).collect();
+    format!(
+        "{} (spell save DC {}, {} to hit): {}",
+        crate::sheet::ability_name(&g.ability),
+        g.save_dc,
+        fmt_bonus(g.attack_bonus as i64),
+        names.join(", ")
+    )
+}
+
+fn granted_casting_html(g: &crate::sheet::GrantedCasting, lib: &Library) -> String {
+    format!("<p class=\"trait\"><b>{}.</b> {}</p>", esc(&g.source), esc(&granted_casting_text(g, lib)))
 }
 
 /// The average of a damage roll like "1d8 + 3" (rounded down, at least 1),
@@ -362,6 +403,11 @@ pub fn stat_block_html(s: &Sheet, lib: &Library) -> String {
     if !skills.is_empty() {
         let _ = write!(h, "<div class=\"prop\"><b>Skills</b> <span>{}</span></div>", esc(&skills.join(", ")));
     }
+    for (label, list) in [("Damage Vulnerabilities", &s.damage_vulnerabilities), ("Damage Resistances", &s.damage_resistances), ("Damage Immunities", &s.damage_immunities)] {
+        if !list.is_empty() {
+            let _ = write!(h, "<div class=\"prop\"><b>{label}</b> <span>{}</span></div>", esc(&list.join(", ")).to_lowercase());
+        }
+    }
     let mut senses: Vec<String> = Vec::new();
     if s.darkvision > 0 {
         senses.push(format!("darkvision {} ft.", s.darkvision));
@@ -374,10 +420,12 @@ pub fn stat_block_html(s: &Sheet, lib: &Library) -> String {
     // everything below the numbers sits in two columns
     h.push_str("<div class=\"cols\">");
 
-    // traits: what isn't an action, bonus action or reaction; a choice shows as the option picked,
-    // and the spellcasting features give way to the spellcasting trait below
+    // traits: only what the Action Economy sheet lists besides actions, bonus actions and reactions,
+    // its free actions and combat features (`action = "free"` or `"passive"`); features that
+    // don't matter in a fight are left out. A choice shows as the option picked, and the
+    // spellcasting features give way to the spellcasting trait below
     let casting = |n: &str| ["spellcasting", "pact magic", "spellbook"].contains(&n.to_lowercase().as_str()) && !s.spellcasting.is_empty();
-    for f in s.features.iter().filter(|f| !["action", "bonus_action", "reaction"].contains(&f.action.as_str()) && f.options.is_empty() && !casting(&f.name)) {
+    for f in s.features.iter().filter(|f| ["passive", "free"].contains(&f.action.as_str()) && f.options.is_empty() && !casting(&f.name)) {
         h.push_str(&stat_line(f));
     }
     // spellcasting, as a monster's: ability, DC and attack, then the spells by level with their slots
@@ -410,6 +458,11 @@ pub fn stat_block_html(s: &Sheet, lib: &Library) -> String {
         if spells.iter().any(|(_, how)| *how == "always prepared") {
             h.push_str("<div class=\"spells\">*always prepared</div>");
         }
+    }
+
+    // spells from feats and traits, each with the ability it casts with
+    for g in &s.granted_casting {
+        h.push_str(&granted_casting_html(g, lib));
     }
 
     // actions: the attacks, then features that take an action
@@ -467,5 +520,28 @@ mod stat_block_tests {
         assert_eq!(average("1d6 - 1"), Some(2));
         assert_eq!(average("1"), Some(1));
         assert_eq!(average("a lot"), None);
+    }
+
+    #[test]
+    fn the_stat_block_keeps_the_action_economy_features_and_the_resistances() {
+        use crate::sheet::{FeatureLine, GrantedCasting, Sheet};
+        let f = |name: &str, action: &str| FeatureLine { name: name.into(), action: action.into(), description: format!("{name} text"), ..Default::default() };
+        let s = Sheet {
+            name: "Zara".into(),
+            features: vec![f("Military Rank", ""), f("Danger Sense", "passive"), f("Action Surge", "free"), f("Rage", "bonus_action"), f("Second Wind", "action"), f("Shield Master", "reaction")],
+            damage_resistances: vec!["Fire".into(), "Slashing (while raging)".into()],
+            damage_immunities: vec!["Poison".into()],
+            granted_casting: vec![GrantedCasting { source: "Fey Touched".into(), ability: "cha".into(), save_dc: 13, attack_bonus: 5, spells: vec!["misty_step".into()], ..Default::default() }],
+            ..Default::default()
+        };
+        let block = super::stat_block_html(&s, &crate::library::Library::new());
+        // what the Action Economy sheet lists, and nothing that doesn't matter in a fight
+        for want in ["Danger Sense.", "Action Surge.", "Rage.", "Second Wind.", "Shield Master."] {
+            assert!(block.contains(want), "no {want}");
+        }
+        assert!(!block.contains("Military Rank"), "a feature with no action is left out");
+        assert!(block.contains("<b>Damage Resistances</b> <span>fire, slashing (while raging)</span>"));
+        assert!(block.contains("<b>Damage Immunities</b> <span>poison</span>"));
+        assert!(block.contains("<b>Fey Touched.</b> Charisma (spell save DC 13, +5 to hit): misty step"));
     }
 }

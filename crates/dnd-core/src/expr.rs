@@ -344,7 +344,12 @@ impl<'a> Evaluator<'a> {
     fn eval(&mut self, ast: &Ast) -> Result<f64, ExprError> {
         Ok(match ast {
             Ast::Num(v) => *v,
-            Ast::Var(name) => self.env.get(name).ok_or_else(|| ExprError::UnknownVar(name.clone()))?,
+            Ast::Var(name) => match self.env.get(name) {
+                Some(v) => v,
+                // `chose.<id>`: 1 for an option the player picked, 0 for the rest
+                None if name.starts_with("chose.") => 0.0,
+                None => return Err(ExprError::UnknownVar(name.clone())),
+            },
             Ast::Dice { count, sides, keep } => self.dice(*count, *sides, *keep),
             Ast::Neg(e) => -self.eval(e)?,
             Ast::Not(e) => b(!truthy(self.eval(e)?)),

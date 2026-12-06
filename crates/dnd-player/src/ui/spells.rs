@@ -166,7 +166,7 @@ pub fn target_row(app: &mut PlayerApp, ui: &mut egui::Ui, with_self: bool) {
 
 pub fn tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
     let Some(s) = app.sheet.clone() else { return };
-    if s.spellcasting.is_empty() {
+    if s.spellcasting.is_empty() && s.spells_granted.is_empty() {
         ui.label(theme::muted("No spellcasting on this character."));
         return;
     }
@@ -186,6 +186,17 @@ pub fn tab(app: &mut PlayerApp, ui: &mut egui::Ui) {
                 ui.label(egui::RichText::new(p.to_string()).strong().color(theme::ORANGE));
                 dnd_mapview::help::term(ui, "Prepare");
             }
+        });
+    }
+    // spells from feats and traits that cast with an ability of their own (Fey Touched)
+    for g in &s.granted_casting {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 5.0;
+            ui.label(theme::muted(format!("{} ({})", g.source, g.ability.to_uppercase())).small());
+            ui.label(theme::muted("· attack").small());
+            ui.label(egui::RichText::new(bonus(g.attack_bonus)).strong().color(theme::ORANGE));
+            ui.label(theme::muted("· save DC").small());
+            ui.label(egui::RichText::new(g.save_dc.to_string()).strong().color(theme::ORANGE));
         });
     }
     slots(app, ui, &s);
@@ -515,7 +526,7 @@ pub fn feature_section(ui: &mut egui::Ui, lib: &Library, draft: &mut Character, 
         theme::card().show(ui, |ui| {
             ui.set_width(ui.available_width());
             let n = picked.len();
-            ui.label(egui::RichText::new(format!("{}: choose {}  {n} of {}", f.source, sc.describe(), sc.count)).strong().color(if n as u32 == sc.count { theme::GOOD } else { theme::ORANGE }));
+            ui.label(egui::RichText::new(format!("{} · {}: choose {}  {n} of {}", f.source, f.name, sc.describe(), sc.count)).strong().color(if n as u32 == sc.count { theme::GOOD } else { theme::ORANGE }));
             if !f.description.is_empty() {
                 ui.label(theme::muted(&f.description).small());
             }

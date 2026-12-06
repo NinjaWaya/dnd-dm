@@ -140,10 +140,19 @@ pub struct Feature {
     /// Combat tab.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub action: String,
+    /// The ability its spells (granted or picked, its own and those of its
+    /// picks) are cast with: an ability key (`"cha"`), or `"choice"` for the
+    /// ability picked under it (an `ability_<key>` or `casting_<key>` option).
+    /// Empty: none of its own.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub spellcasting_ability: String,
 }
 
 /// A pick of spells a feature offers: how many, from which class's list
-/// (empty means any list) and of which spell level (0 is a cantrip).
+/// (empty means any list; `"cleric,wizard"` either) and of which spell level
+/// (0 is a cantrip), optionally only of some schools (`"divination,enchantment"`),
+/// only rituals, only spells that need an attack roll, or only the spells
+/// named in `from`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct SpellChoice {
     #[serde(default = "one")]
@@ -152,23 +161,75 @@ pub struct SpellChoice {
     pub list: String,
     #[serde(default)]
     pub level: u32,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub school: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ritual: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub attack: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub from: Vec<String>,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+/// "a, b or c"
+fn or_words(words: &[&str]) -> String {
+    match words {
+        [] => String::new(),
+        [one] => one.to_string(),
+        [rest @ .., last] => format!("{} or {last}", rest.join(", ")),
+    }
+}
+
+fn comma_list(s: &str) -> Vec<&str> {
+    s.split(',').map(str::trim).filter(|x| !x.is_empty()).collect()
 }
 
 impl SpellChoice {
-    /// "a wizard cantrip", "2 1st-level druid spells".
+    /// "one wizard cantrip", "2 1st-level divination or enchantment spells",
+    /// "one cantrip that needs an attack roll".
     pub fn describe(&self) -> String {
-        let list = if self.list.is_empty() { String::new() } else { format!("{} ", self.list) };
-        let what = if self.level == 0 { format!("{list}cantrip") } else { format!("{} {list}spell", ordinal_level(self.level)) };
-        if self.count == 1 {
-            format!("one {what}")
-        } else {
-            format!("{} {what}s", self.count)
+        let mut words: Vec<String> = Vec::new();
+        if self.level > 0 {
+            words.push(ordinal_level(self.level));
         }
+        let schools = comma_list(&self.school);
+        if !schools.is_empty() {
+            words.push(or_words(&schools));
+        }
+        if self.ritual {
+            words.push("ritual".into());
+        }
+        let lists = comma_list(&self.list);
+        if !lists.is_empty() {
+            words.push(or_words(&lists));
+        }
+        let noun = if self.level == 0 { "cantrip" } else { "spell" };
+        words.push(if self.count == 1 { noun.to_string() } else { format!("{noun}s") });
+        let mut out = format!("{} {}", if self.count == 1 { "one".to_string() } else { self.count.to_string() }, words.join(" "));
+        if self.attack {
+            out.push_str(if self.count == 1 { " that needs an attack roll" } else { " that need an attack roll" });
+        }
+        if !self.from.is_empty() {
+            out.push_str(" from a short list");
+        }
+        out
     }
 
     /// Whether a spell is one this choice allows.
     pub fn allows(&self, spell: &Spell) -> bool {
-        !spell.hidden && spell.level == self.level && (self.list.is_empty() || spell.classes.iter().any(|c| c == &self.list))
+        let lists = comma_list(&self.list);
+        let schools = comma_list(&self.school);
+        !spell.hidden
+            && spell.level == self.level
+            && (lists.is_empty() || spell.classes.iter().any(|c| lists.contains(&c.as_str())))
+            && (schools.is_empty() || schools.iter().any(|s| s.eq_ignore_ascii_case(&spell.school)))
+            && (!self.ritual || spell.ritual)
+            && (!self.attack || spell.attack)
+            && (self.from.is_empty() || self.from.contains(&spell.id))
     }
 }
 

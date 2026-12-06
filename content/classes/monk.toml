@@ -88,6 +88,7 @@ description = "Action: end one effect on yourself that is causing you to be char
 
 [[features]]
 name = "Purity of Body"
+modifiers = [{ target = "immunity.poison", op = "grant" }]
 action = "passive"
 level = 10
 description = "You are immune to disease and poison."
@@ -118,6 +119,7 @@ description = "You suffer none of the frailty of old age, can't be aged magicall
 
 [[features]]
 name = "Empty Body"
+modifiers = [{ target = "resistance.all", op = "grant", note = "Empty Body, not force" }]
 action = "action"
 level = 18
 description = "Action, 4 ki: become invisible for 1 minute and resist all damage except force. Or 8 ki: cast astral projection without material components (only you)."
